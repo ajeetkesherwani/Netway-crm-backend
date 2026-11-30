@@ -43,9 +43,17 @@ const PaymentSchema = new mongoose.Schema({
   },
   paymentStatus: {
     type: String,
-    enum: ['Pending', 'Completed', 'Failed', 'Refunded',"Paid", "Unpaid", "Partial", "ExtraPaid"], // you can modify as needed
+    enum: ['Pending', 'Completed', 'Failed', 'Refunded',"Paid", "Unpaid", "Partial", "ExtraPaid"],
     default: 'Pending'
-    }
+  },
+  fullPaid: {
+    type: Boolean,
+    default: false
+  },
+  sms: {
+    type: Boolean,
+    default: false
+  }
 }, {
   timestamps: true
 });

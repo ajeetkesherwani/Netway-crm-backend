@@ -12,6 +12,7 @@ const Invoice = require("../../../models/invoice");
 const { sendTemplateSMS } = require("../../../utils/smsService");
 const { sendWhatsappNotification } = require("../../../services/whatsappService");
 const mongoose = require("mongoose");
+const generateReceiptNo = require("../../../utils/generateReceiptNo");
 
 //generate invoice number
 const generateInvoiceNumber = async () => {
@@ -36,22 +37,6 @@ const generateInvoiceNumber = async () => {
   }
 
   return `IND/${financialYear}/${nextNumber}`;
-};
-
-//generate receipt number
-const generateReceiptNo = async () => {
-  let receiptNo;
-  let exists = true;
-
-  while (exists) {
-    const randomFourDigit = Math.floor(1000 + Math.random() * 9000);
-    receiptNo = `RCPT-${randomFourDigit}`;
-
-    const paymentExists = await Payment.findOne({ ReceiptNo: receiptNo });
-    exists = !!paymentExists;
-  }
-
-  return receiptNo;
 };
 
 exports.createPurchasedPlan = catchAsync(async (req, res, next) => {

@@ -7,6 +7,12 @@ const AddUserWalletSchema = new mongoose.Schema(
       ref: "User",
       required: true
     },
+    paymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Payment",
+      unique: true,
+      sparse: true
+    },
     totalAmount: {
       type: Number,
     },
@@ -23,6 +29,10 @@ const AddUserWalletSchema = new mongoose.Schema(
     },
     dueAmount: {
       type: Number,
+    },
+    creditBalance: {
+      type: Number,
+      default: 0
     },
     paymentMode: {
       type: String,

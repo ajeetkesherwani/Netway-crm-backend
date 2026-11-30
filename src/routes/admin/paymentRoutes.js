@@ -12,6 +12,8 @@ router.post('/create', adminAuthenticate,paymentController.createPayment);
 router.get('/', adminAuthenticate,paymentController.getAllPayments);
 router.get('/pendingPayments', adminAuthenticate, getPendingPayments);
 router.get('/completePayments', adminAuthenticate, getCompletePayments);
+router.post('/:id/receive', adminAuthenticate, paymentController.receivePayment);
+router.patch('/:id/pending', adminAuthenticate, paymentController.updatePendingPayment);
 router.get('/:id', adminAuthenticate,paymentController.getPaymentById);
 router.put('/:id', adminAuthenticate,paymentController.updatePayment);
 router.delete('/:id', adminAuthenticate,paymentController.deletePayment);

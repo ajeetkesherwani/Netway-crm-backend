@@ -1,9 +1,12 @@
 const User = require("../../../models/user");
+const Payment = require("../../../models/payment");
 const AddUserWallet = require("../../../models/AddUserWallet");
 const AppError = require("../../../utils/AppError");
 const catchAsync = require("../../../utils/catchAsync");
-const { sendWhatsappNotification } = require("../../../services/whatsappService");
+const generateReceiptNo = require("../../../utils/generateReceiptNo");
 const { createLog } = require("../../../utils/userLogActivity");
+const { sendWhatsappNotification } = require("../../../services/whatsappService");
+const mongoose = require("mongoose");
 
 exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
   const { userId } = req.params;
@@ -14,6 +17,7 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
     comments,
     fullPaid,
     sms,
+    paymentDate,
   } = req.body;
 
   if (!userId || !paymentMode) {
@@ -26,9 +30,7 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
   }
 
   const currentBalance = Number(user.walletBalance || 0);
-  const currentCreditBalance = Number(user.creditBalance || 0);
-
-  let paidAmount = 0; 
+  let paidAmount = 0;
 
   // FULL PAID → only clears negative dues
   if (fullPaid === true || fullPaid === "true") {
@@ -45,110 +47,119 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
     paidAmount = Number(amountToBePaid);
   }
 
-  //   LOGIC 
-  const newWalletBalance = currentBalance + paidAmount;
-  const customerDisplayName = user.generalInformation?.name || userId;
-  const customerEmail = user.generalInformation?.email || "Not provided";
-  const customerPhone = user.generalInformation?.phone || "Not provided";
-  const billingAddress = user.addressDetails?.billingAddress || {};
-  const billingAddressText = [
-    billingAddress.addressine1,
-    billingAddress.addressine2,
-    billingAddress.city,
-    billingAddress.state,
-    billingAddress.pincode,
-  ].filter(Boolean).join(", ");
-  const recordedByName =
-    req.user?.name || req.user?.adminName || req.user?.role || "Unknown";
+  const imageProof = req.files?.imageProof?.[0]?.path || "";
+  const receiptNo = await generateReceiptNo();
 
-  // CREDIT BALANCE RULE
-  const creditBalance = newWalletBalance > 0 ? newWalletBalance : 0;
+  // ── Immediately update wallet balance ──────────────────────────────────────
+  const session = await mongoose.startSession();
+  let payment;
+  let newWalletBalance;
+  let creditBalance;
 
-  // Save user
-  user.walletBalance = newWalletBalance;
-  user.creditBalance = creditBalance;
-  await user.save();
+  try {
+    await session.withTransaction(async () => {
+      newWalletBalance = currentBalance + paidAmount;
+      creditBalance = Math.max(newWalletBalance, 0);
 
-  // Image proof
-  let imageProof = "";
-  if (req.files?.imageProof?.length > 0) {
-    imageProof = req.files.imageProof[0].path;
+      // Update user wallet right away
+      user.walletBalance = newWalletBalance;
+      user.creditBalance = creditBalance;
+      await user.save({ session });
+
+      // Create payment as Completed immediately
+      payment = await Payment.create(
+        [
+          {
+            ReceiptNo: receiptNo,
+            userId,
+            totalAmount: paidAmount,
+            amountToBePaid: paidAmount,
+            dueAmount: newWalletBalance,
+            PaymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+            PaymentMode: paymentMode,
+            transactionNo,
+            comment: comments,
+            paymentProof: imageProof,
+            // paymentStatus: "Completed",
+            fullPaid: fullPaid === true || fullPaid === "true",
+            sms: sms === true || sms === "true",
+          },
+        ],
+        { session }
+      );
+      payment = payment[0];
+
+      // Create wallet history entry
+      await AddUserWallet.create(
+        [
+          {
+            userId,
+            paymentId: payment._id,
+            totalAmount: currentBalance,
+            amountToBePaid: paidAmount,
+            dueAmount: newWalletBalance,
+            creditBalance,
+            fullPaid: fullPaid === true || fullPaid === "true",
+            paymentMode,
+            transactionNo: transactionNo || "",
+            comments: comments || "",
+            imageProof,
+            sms: sms === true || sms === "true",
+          },
+        ],
+        { session }
+      );
+    });
+  } finally {
+    await session.endSession();
   }
 
-  // Save history
-  const payment = await AddUserWallet.create({
+  // Activity log (outside transaction, non-critical)
+  createLog({
     userId,
-    totalAmount: currentBalance,
-    amountToBePaid: paidAmount,
-    dueAmount: newWalletBalance,
-    creditBalance,
-    fullPaid: fullPaid === true || fullPaid === "true",
-    paymentMode,
-    transactionNo,
-    comments,
-    imageProof,
-    sms: sms === true || sms === "true",
-  });
-
-  await createLog({
-    userId: user._id,
     type: "Wallet Payment Added",
-    description: [
-      `Wallet payment credited successfully for ${customerDisplayName}`,
-      `Email: ${customerEmail}`,
-      `Phone: ${customerPhone}`,
-      `Billing address: ${billingAddressText || "Not provided"}`,
-      `Amount: ${paidAmount}`,
-      `Previous balance: ${currentBalance}`,
-      `New balance: ${newWalletBalance}`,
-      `Payment mode: ${paymentMode}`,
-      `Recorded by: ${recordedByName}`,
-    ].join(". "),
+    description: `Payment of ${paidAmount} added and wallet updated for ${userId}`,
     details: {
       paymentId: payment._id,
-      customerId: user._id,
-      customerName: customerDisplayName,
-      customerEmail,
-      customerPhone,
-      billingAddress,
       amountPaid: paidAmount,
-      direction: "credit",
-      balanceChange: newWalletBalance - currentBalance,
       paymentMode,
       transactionNo,
-      previousWalletBalance: currentBalance,
-      newWalletBalance,
-      previousCreditBalance: currentCreditBalance,
+      walletBalance: newWalletBalance,
       creditBalance,
-      newCreditBalance: creditBalance,
-      fullyPaid: fullPaid === true || fullPaid === "true",
-      recordedById: req.user._id,
-      recordedByRole: req.user.role,
-      recordedByName,
+      paymentStatus: "Completed",
+      recordedById: req.user?._id,
+      recordedByRole: req.user?.role,
     },
     addedBy: {
-      id: req.user._id,
-      role: req.user.role || "Admin",
-      name: recordedByName,
+      id: req.user?._id,
+      role: req.user?.role || "Admin",
+      name: req.user?.name || req.user?.adminName,
     },
     ip: req.ip || req.headers["x-forwarded-for"],
     module: "wallet",
-    targetType: "walletPayment",
+    targetType: "payment",
     targetId: payment._id,
-    targetName: user.generalInformation?.name,
-  });
+    targetName: payment.ReceiptNo,
+  }).catch((err) => console.error("[createLog] addPayment error:", err.message));
 
-  // --- Send WhatsApp Notification ---
-  const phone = user.generalInformation?.phone || user.generalInformation?.mobile || user.phone;
-  const customerName = user.generalInformation?.name || "Customer";
-  if (phone) {
-    sendWhatsappNotification(phone, "add_payment1", [customerName, String(paidAmount)])
-      .catch(err => console.error("[WhatsApp] Notification failed in addPayment:", err.message));
+  // WhatsApp notification (non-critical)
+  if (sms === true || sms === "true") {
+    const freshUser = await User.findById(userId).select("generalInformation");
+    const phone = freshUser?.generalInformation?.phone;
+    if (phone) {
+      sendWhatsappNotification(
+        phone,
+        "add_payment1",
+        [freshUser.generalInformation?.name || "Customer", String(paidAmount)]
+      ).catch((err) =>
+        console.error("[WhatsApp] Notification failed in addPayment:", err.message)
+      );
+    }
   }
 
   res.status(200).json({
     status: true,
-    message: "Wallet updated successfully",
+    message: "Payment added and wallet updated successfully",
     walletBalance: newWalletBalance,
     creditBalance,
     payment,

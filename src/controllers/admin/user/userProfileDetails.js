@@ -41,12 +41,15 @@ exports.getUserFullDetails = catchAsync(async (req, res, next) => {
 
     //user payment histor
     const walletHistory = await AddUserWallet.find({ userId })
-      .select("paymentId comments amountToBePaid")
+      .select("paymentId comments amountToBePaid transactionType")
       .lean();
-    const creditedAmountByPaymentId = new Map(
+    const walletHistoryByPaymentId = new Map(
       walletHistory.map((history) => [
         String(history.paymentId),
-        Number(history.amountToBePaid || 0),
+        {
+          amount: Number(history.amountToBePaid || 0),
+          transactionType: history.transactionType || "Credit",
+        },
       ])
     );
     const legacyWalletPaymentIds = walletHistory
@@ -57,7 +60,7 @@ exports.getUserFullDetails = catchAsync(async (req, res, next) => {
       )
       .map((history) => history.paymentId);
 
-    const payments = await Payment.find({
+    const userPayments = await Payment.find({
       userId,
       $or: [
         { paymentSource: "wallet_top_up" },
@@ -68,14 +71,18 @@ exports.getUserFullDetails = catchAsync(async (req, res, next) => {
       ],
     })
       .sort({ createdAt: -1 })
-      .lean()
-      .then((userPayments) =>
-        userPayments.map((payment) => ({
-          ...payment,
-          walletCreditedAmount:
-            creditedAmountByPaymentId.get(String(payment._id)) || 0,
-        }))
-      );
+      .lean();
+    const payments = userPayments.map((payment) => {
+      const walletHistory = walletHistoryByPaymentId.get(String(payment._id));
+      return {
+        ...payment,
+        walletCreditedAmount: walletHistory?.amount || 0,
+        walletCreditedType:
+          walletHistory?.transactionType ||
+          payment.transactionType ||
+          "Credit",
+      };
+    });
 
   // USER LOGS
   const logs = await Log.find({ userId }).sort({ createdAt: -1 }).lean();

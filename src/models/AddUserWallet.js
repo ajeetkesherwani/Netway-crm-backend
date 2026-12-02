@@ -23,6 +23,11 @@ const AddUserWalletSchema = new mongoose.Schema(
     amountToBePaid: {
       type: Number,
     },
+    transactionType: {
+      type: String,
+      enum: ["Credit", "Debit"],
+      default: "Credit",
+    },
     fullPaid: {
       type: Boolean,
       default: false

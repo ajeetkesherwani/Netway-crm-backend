@@ -7,6 +7,7 @@ const AppError = require("../../../utils/AppError");
 const catchAsync = require("../../../utils/catchAsync");
 const { createLog } = require("../../../utils/userLogActivity");
 const { sendWhatsappNotification } = require("../../../services/whatsappService");
+const getWalletTransactionEffect = require("../../../utils/walletTransaction");
 
 const validateRequiredField = (field, fieldName) => {
   if (!field || !field.trim())
@@ -87,6 +88,12 @@ exports.updatePayment = async (req, res) => {
     updateData,
     "amountToBePaid"
   );
+  const transactionTypeWasProvided = Object.prototype.hasOwnProperty.call(
+    updateData,
+    "transactionType"
+  );
+  const walletAdjustmentWasProvided =
+    amountWasProvided || transactionTypeWasProvided;
   const session = await mongoose.startSession();
   let updatedPayment;
 
@@ -105,18 +112,29 @@ exports.updatePayment = async (req, res) => {
 
       let walletHistory;
       let walletDelta = 0;
-      if (amountWasProvided) {
-        const correctedAmount = Number(updateData.amountToBePaid);
+      if (walletAdjustmentWasProvided) {
+        walletHistory = await AddUserWallet.findOne({
+          paymentId: payment._id,
+        }).session(session);
+
+        const correctedAmount = amountWasProvided
+          ? Number(updateData.amountToBePaid)
+          : Number(payment.amountToBePaid);
+        const correctedType = transactionTypeWasProvided
+          ? updateData.transactionType
+          : payment.transactionType ||
+            walletHistory?.transactionType ||
+            "Credit";
         if (!Number.isFinite(correctedAmount) || correctedAmount <= 0) {
           throw new AppError("Enter a valid payment amount", 400);
+        }
+        if (!["Credit", "Debit"].includes(correctedType)) {
+          throw new AppError("Choose Credit or Debit", 400);
         }
         if (payment.paymentStatus !== "Completed") {
           throw new AppError("Only completed payments can have their amount corrected", 400);
         }
 
-        walletHistory = await AddUserWallet.findOne({
-          paymentId: payment._id,
-        }).session(session);
         const isLegacyWalletPayment =
           walletHistory &&
           !/plan purchase/i.test(walletHistory.comments || "");
@@ -130,18 +148,24 @@ exports.updatePayment = async (req, res) => {
         const user = await User.findById(payment.userId).session(session);
         if (!user) throw new AppError("User not found", 404);
 
+        const walletAdjustmentEffect = getWalletTransactionEffect(
+          correctedAmount,
+          correctedType
+        );
         walletDelta =
-          correctedAmount -
-          Number(walletHistory?.amountToBePaid ?? payment.amountToBePaid ?? 0);
+          walletAdjustmentEffect - Number(payment.walletAdjustmentEffect || 0);
         user.walletBalance = Number(user.walletBalance || 0) + walletDelta;
         user.creditBalance = Math.max(user.walletBalance, 0);
         await user.save({ session });
 
         payment.amountToBePaid = correctedAmount;
         payment.totalAmount = correctedAmount;
+        payment.transactionType = correctedType;
+        payment.walletAdjustmentEffect = walletAdjustmentEffect;
         payment.dueAmount = Number(payment.dueAmount || 0) + walletDelta;
         if (walletHistory) {
           walletHistory.amountToBePaid = correctedAmount;
+          walletHistory.transactionType = correctedType;
           walletHistory.dueAmount =
             Number(walletHistory.dueAmount || 0) + walletDelta;
           walletHistory.creditBalance = Math.max(walletHistory.dueAmount, 0);
@@ -150,9 +174,15 @@ exports.updatePayment = async (req, res) => {
       }
 
       payment.set(updateData);
-      if (amountWasProvided) {
-        payment.amountToBePaid = Number(updateData.amountToBePaid);
-        payment.totalAmount = Number(updateData.amountToBePaid);
+      if (walletAdjustmentWasProvided) {
+        payment.amountToBePaid = amountWasProvided
+          ? Number(updateData.amountToBePaid)
+          : Number(payment.amountToBePaid);
+        payment.totalAmount = payment.amountToBePaid;
+        payment.transactionType =
+          transactionTypeWasProvided
+            ? updateData.transactionType
+            : payment.transactionType || "Credit";
       }
       updatedPayment = await payment.save({ session });
     });
@@ -213,10 +243,26 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
       const existingWalletHistory = await AddUserWallet.findOne({
         paymentId: payment._id,
       }).session(session);
+      const transactionType =
+        req.body.transactionType ||
+        payment.transactionType ||
+        existingWalletHistory?.transactionType ||
+        "Credit";
+      if (!["Credit", "Debit"].includes(transactionType)) {
+        throw new AppError("Choose Credit or Debit", 400);
+      }
       shouldSendSms = !existingWalletHistory && Boolean(payment.sms);
+      const previousEffect = existingWalletHistory
+        ? getWalletTransactionEffect(
+            existingWalletHistory.amountToBePaid,
+            payment.transactionType ||
+              existingWalletHistory.transactionType ||
+              "Credit"
+          )
+        : 0;
       const walletDelta =
-        amountToBePaid -
-        Number(existingWalletHistory?.amountToBePaid || 0);
+        getWalletTransactionEffect(amountToBePaid, transactionType) -
+        previousEffect;
       walletBalance = openingBalance + walletDelta;
       creditBalance = Math.max(walletBalance, 0);
 
@@ -226,6 +272,7 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
 
       payment.amountToBePaid = amountToBePaid;
       payment.totalAmount = amountToBePaid;
+      payment.transactionType = transactionType;
       payment.dueAmount = walletBalance;
       payment.PaymentMode = req.body.paymentMode || payment.PaymentMode;
       payment.transactionNo =
@@ -242,12 +289,15 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
 
       if (existingWalletHistory) {
         existingWalletHistory.amountToBePaid = amountToBePaid;
+        existingWalletHistory.transactionType = transactionType;
         existingWalletHistory.dueAmount =
           Number(existingWalletHistory.dueAmount || 0) + walletDelta;
         existingWalletHistory.creditBalance = creditBalance;
         existingWalletHistory.fullPaid =
           payment.fullPaid ||
-          (openingBalance < 0 && amountToBePaid >= Math.abs(openingBalance));
+          (transactionType === "Credit" &&
+            openingBalance < 0 &&
+            amountToBePaid >= Math.abs(openingBalance));
         existingWalletHistory.paymentMode = payment.PaymentMode;
         existingWalletHistory.transactionNo = payment.transactionNo;
         existingWalletHistory.comments = payment.comment;
@@ -262,11 +312,14 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
               paymentId: payment._id,
               totalAmount: openingBalance,
               amountToBePaid,
+              transactionType,
               dueAmount: walletBalance,
               creditBalance,
               fullPaid:
                 payment.fullPaid ||
-                (openingBalance < 0 && amountToBePaid >= Math.abs(openingBalance)),
+                (transactionType === "Credit" &&
+                  openingBalance < 0 &&
+                  amountToBePaid >= Math.abs(openingBalance)),
               paymentMode: payment.PaymentMode,
               transactionNo: payment.transactionNo,
               comments: payment.comment,
@@ -332,8 +385,15 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
 
 exports.updatePendingPayment = catchAsync(async (req, res, next) => {
   const { id } = req.params;
-  const { amountToBePaid, paymentMode, paymentDate, transactionNo, comment, fullPaid } =
-    req.body;
+  const {
+    amountToBePaid,
+    paymentMode,
+    paymentDate,
+    transactionNo,
+    comment,
+    fullPaid,
+    transactionType: requestedTransactionType,
+  } = req.body;
 
   if (!mongoose.Types.ObjectId.isValid(id)) {
     return next(new AppError("Invalid payment ID", 400));
@@ -373,8 +433,20 @@ exports.updatePendingPayment = catchAsync(async (req, res, next) => {
       const walletHistory = await AddUserWallet.findOne({
         paymentId: payment._id,
       }).session(session);
+      const transactionType =
+        requestedTransactionType ||
+        payment.transactionType ||
+        walletHistory?.transactionType ||
+        "Credit";
+      if (!["Credit", "Debit"].includes(transactionType)) {
+        throw new AppError("Choose Credit or Debit", 400);
+      }
+      const walletAdjustmentEffect = getWalletTransactionEffect(
+        amount,
+        transactionType
+      );
       const walletDelta =
-        amount - Number(walletHistory?.amountToBePaid || 0);
+        walletAdjustmentEffect - Number(payment.walletAdjustmentEffect || 0);
       walletBalance = openingBalance + walletDelta;
       creditBalance = Math.max(walletBalance, 0);
 
@@ -383,6 +455,8 @@ exports.updatePendingPayment = catchAsync(async (req, res, next) => {
       await user.save({ session });
 
       payment.paymentSource = "wallet_top_up";
+      payment.transactionType = transactionType;
+      payment.walletAdjustmentEffect = walletAdjustmentEffect;
       payment.totalAmount = amount;
       payment.amountToBePaid = amount;
       payment.dueAmount = walletBalance;
@@ -395,6 +469,7 @@ exports.updatePendingPayment = catchAsync(async (req, res, next) => {
 
       if (walletHistory) {
         walletHistory.amountToBePaid = amount;
+        walletHistory.transactionType = transactionType;
         walletHistory.dueAmount = walletBalance;
         walletHistory.creditBalance = creditBalance;
         walletHistory.fullPaid = updatedPayment.fullPaid;
@@ -413,6 +488,7 @@ exports.updatePendingPayment = catchAsync(async (req, res, next) => {
               paymentId: updatedPayment._id,
               totalAmount: openingBalance,
               amountToBePaid: amount,
+              transactionType,
               dueAmount: walletBalance,
               creditBalance,
               fullPaid: updatedPayment.fullPaid,

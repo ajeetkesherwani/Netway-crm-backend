@@ -6,6 +6,7 @@ const catchAsync = require("../../../utils/catchAsync");
 const generateReceiptNo = require("../../../utils/generateReceiptNo");
 const { createLog } = require("../../../utils/userLogActivity");
 const { sendWhatsappNotification } = require("../../../services/whatsappService");
+const getWalletTransactionEffect = require("../../../utils/walletTransaction");
 const mongoose = require("mongoose");
 
 exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
@@ -85,7 +86,16 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
         paymentId: payment._id,
       }).session(session);
       const walletDelta =
-        paidAmount - Number(walletHistory?.amountToBePaid || 0);
+        getWalletTransactionEffect(paidAmount, "Credit") -
+        (walletHistory
+          ? getWalletTransactionEffect(
+              walletHistory.amountToBePaid,
+              payment.transactionType ||
+                walletHistory.transactionType ||
+                "Credit"
+            )
+          : 0) -
+        Number(payment.walletAdjustmentEffect || 0);
       walletBalance = openingBalance + walletDelta;
       creditBalance = Math.max(walletBalance, 0);
 
@@ -94,6 +104,8 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
       await user.save({ session });
 
       payment.paymentSource = "wallet_top_up";
+      payment.transactionType = "Credit";
+      payment.walletAdjustmentEffect = 0;
       payment.totalAmount = paidAmount;
       payment.amountToBePaid = paidAmount;
       payment.dueAmount = walletBalance;
@@ -110,6 +122,7 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
 
       if (walletHistory) {
         walletHistory.amountToBePaid = paidAmount;
+        walletHistory.transactionType = "Credit";
         walletHistory.dueAmount = walletBalance;
         walletHistory.creditBalance = creditBalance;
         walletHistory.fullPaid = isFullPaid;
@@ -127,6 +140,7 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
               paymentId: payment._id,
               totalAmount: openingBalance,
               amountToBePaid: paidAmount,
+              transactionType: "Credit",
               dueAmount: walletBalance,
               creditBalance,
               fullPaid: isFullPaid,

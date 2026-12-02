@@ -107,18 +107,23 @@ if (lco) {
   const walletHistory = await AddUserWallet.find({
     paymentId: { $in: paymentIds },
   })
-    .select("paymentId amountToBePaid")
+    .select("paymentId amountToBePaid transactionType")
     .lean();
-  const creditedAmountByPaymentId = new Map(
+  const walletHistoryByPaymentId = new Map(
     walletHistory.map((history) => [
       String(history.paymentId),
-      Number(history.amountToBePaid || 0),
+      {
+        amount: Number(history.amountToBePaid || 0),
+        transactionType: history.transactionType || "Credit",
+      },
     ])
   );
   const paymentsWithWalletBalance = payments.map((payment) => {
     const paymentData = payment.toObject();
-    paymentData.walletCreditedAmount =
-      creditedAmountByPaymentId.get(String(payment._id)) || 0;
+    const walletHistory = walletHistoryByPaymentId.get(String(payment._id));
+    paymentData.walletCreditedAmount = walletHistory?.amount || 0;
+    paymentData.walletCreditedType =
+      walletHistory?.transactionType || payment.transactionType || "Credit";
     return paymentData;
   });
 

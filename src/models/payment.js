@@ -15,6 +15,14 @@ const PaymentSchema = new mongoose.Schema({
     type: String,
     enum: ['plan_purchase', 'wallet_top_up']
   },
+  transactionType: {
+    type: String,
+    enum: ['Credit', 'Debit']
+  },
+  walletAdjustmentEffect: {
+    type: Number,
+    default: 0
+  },
   totalAmount: {
     type: Number,
     required: true

@@ -2,6 +2,7 @@ const User = require("../../../models/user");
 const PurchasedPlan = require("../../../models/purchasedPlan");
 const Log = require("../../../models/activityLog");
 const Payment = require("../../../models/payment");
+const AddUserWallet = require("../../../models/AddUserWallet");
 const Ticket = require("../../../models/ticket");
 const Zone = require("../../../models/zone");
 const SubZone = require("../../../models/subZone");
@@ -39,7 +40,42 @@ exports.getUserFullDetails = catchAsync(async (req, res, next) => {
     console.log("purchedPlans", purchasedPlans)
 
     //user payment histor
-    const payments = await Payment.find({ userId }).sort({ createdAt: -1 }).lean();
+    const walletHistory = await AddUserWallet.find({ userId })
+      .select("paymentId comments amountToBePaid")
+      .lean();
+    const creditedAmountByPaymentId = new Map(
+      walletHistory.map((history) => [
+        String(history.paymentId),
+        Number(history.amountToBePaid || 0),
+      ])
+    );
+    const legacyWalletPaymentIds = walletHistory
+      .filter(
+        (history) =>
+          history.paymentId &&
+          !/plan purchase/i.test(history.comments || "")
+      )
+      .map((history) => history.paymentId);
+
+    const payments = await Payment.find({
+      userId,
+      $or: [
+        { paymentSource: "wallet_top_up" },
+        {
+          _id: { $in: legacyWalletPaymentIds },
+          paymentSource: { $exists: false },
+        },
+      ],
+    })
+      .sort({ createdAt: -1 })
+      .lean()
+      .then((userPayments) =>
+        userPayments.map((payment) => ({
+          ...payment,
+          walletCreditedAmount:
+            creditedAmountByPaymentId.get(String(payment._id)) || 0,
+        }))
+      );
 
   // USER LOGS
   const logs = await Log.find({ userId }).sort({ createdAt: -1 }).lean();

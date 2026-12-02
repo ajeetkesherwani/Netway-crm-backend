@@ -11,6 +11,10 @@ const PaymentSchema = new mongoose.Schema({
     ref: 'User', 
     required: true
   },
+  paymentSource: {
+    type: String,
+    enum: ['plan_purchase', 'wallet_top_up']
+  },
   totalAmount: {
     type: Number,
     required: true

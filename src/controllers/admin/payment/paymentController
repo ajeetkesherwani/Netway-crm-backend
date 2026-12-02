@@ -81,22 +81,86 @@ exports.getPaymentById = async (req, res) => {
 
 // UPDATE Payment
 exports.updatePayment = async (req, res) => {
+  const { id } = req.params;
+  const updateData = req.body || {};
+  const amountWasProvided = Object.prototype.hasOwnProperty.call(
+    updateData,
+    "amountToBePaid"
+  );
+  const session = await mongoose.startSession();
+  let updatedPayment;
+
   try {
-    const updateData = req.body;
+    await session.withTransaction(async () => {
+      const payment = await Payment.findById(id).session(session);
+      if (!payment) throw new AppError("Payment not found", 404);
 
-    // If updating ReceiptNo, check for uniqueness
-    if (updateData.ReceiptNo) {
-      const existing = await Payment.findOne({ ReceiptNo: updateData.ReceiptNo, _id: { $ne: req.params.id } });
-      if (existing) return res.status(400).json({ error: 'ReceiptNo already exists' });
-    }
+      if (updateData.ReceiptNo) {
+        const existing = await Payment.findOne({
+          ReceiptNo: updateData.ReceiptNo,
+          _id: { $ne: id },
+        }).session(session);
+        if (existing) throw new AppError("ReceiptNo already exists", 400);
+      }
 
-    const updatedPayment = await Payment.findByIdAndUpdate(req.params.id, updateData, { new: true });
-    if (!updatedPayment) return res.status(404).json({ error: 'Payment not found' });
+      let walletHistory;
+      let walletDelta = 0;
+      if (amountWasProvided) {
+        const correctedAmount = Number(updateData.amountToBePaid);
+        if (!Number.isFinite(correctedAmount) || correctedAmount <= 0) {
+          throw new AppError("Enter a valid payment amount", 400);
+        }
+        if (payment.paymentStatus !== "Completed") {
+          throw new AppError("Only completed payments can have their amount corrected", 400);
+        }
 
-    successResponse(res, 'Payment updated successfully', updatedPayment);
-  } catch (error) {
-    errorResponse(res, 'Failed to update Payment', error.message);
+        walletHistory = await AddUserWallet.findOne({
+          paymentId: payment._id,
+        }).session(session);
+        const isLegacyWalletPayment =
+          walletHistory &&
+          !/plan purchase/i.test(walletHistory.comments || "");
+        if (
+          payment.paymentSource !== "wallet_top_up" &&
+          !(payment.paymentSource == null && isLegacyWalletPayment)
+        ) {
+          throw new AppError("Only wallet payments can have their amount corrected", 400);
+        }
+
+        const user = await User.findById(payment.userId).session(session);
+        if (!user) throw new AppError("User not found", 404);
+
+        walletDelta =
+          correctedAmount -
+          Number(walletHistory?.amountToBePaid ?? payment.amountToBePaid ?? 0);
+        user.walletBalance = Number(user.walletBalance || 0) + walletDelta;
+        user.creditBalance = Math.max(user.walletBalance, 0);
+        await user.save({ session });
+
+        payment.amountToBePaid = correctedAmount;
+        payment.totalAmount = correctedAmount;
+        payment.dueAmount = Number(payment.dueAmount || 0) + walletDelta;
+        if (walletHistory) {
+          walletHistory.amountToBePaid = correctedAmount;
+          walletHistory.dueAmount =
+            Number(walletHistory.dueAmount || 0) + walletDelta;
+          walletHistory.creditBalance = Math.max(walletHistory.dueAmount, 0);
+          await walletHistory.save({ session });
+        }
+      }
+
+      payment.set(updateData);
+      if (amountWasProvided) {
+        payment.amountToBePaid = Number(updateData.amountToBePaid);
+        payment.totalAmount = Number(updateData.amountToBePaid);
+      }
+      updatedPayment = await payment.save({ session });
+    });
+  } finally {
+    await session.endSession();
   }
+
+  return successResponse(res, "Payment updated successfully", updatedPayment);
 };
 
 // DELETE Payment
@@ -118,6 +182,7 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
   let payment;
   let walletBalance;
   let creditBalance;
+  let shouldSendSms = false;
 
   try {
     await session.withTransaction(async () => {
@@ -145,7 +210,14 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
       }
 
       const openingBalance = Number(user.walletBalance || 0);
-      walletBalance = openingBalance + amountToBePaid;
+      const existingWalletHistory = await AddUserWallet.findOne({
+        paymentId: payment._id,
+      }).session(session);
+      shouldSendSms = !existingWalletHistory && Boolean(payment.sms);
+      const walletDelta =
+        amountToBePaid -
+        Number(existingWalletHistory?.amountToBePaid || 0);
+      walletBalance = openingBalance + walletDelta;
       creditBalance = Math.max(walletBalance, 0);
 
       user.walletBalance = walletBalance;
@@ -153,6 +225,7 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
       await user.save({ session });
 
       payment.amountToBePaid = amountToBePaid;
+      payment.totalAmount = amountToBePaid;
       payment.dueAmount = walletBalance;
       payment.PaymentMode = req.body.paymentMode || payment.PaymentMode;
       payment.transactionNo =
@@ -167,27 +240,43 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
       payment.paymentStatus = "Completed";
       await payment.save({ session });
 
-      await AddUserWallet.create(
-        [
-          {
-            userId: user._id,
-            paymentId: payment._id,
-            totalAmount: openingBalance,
-            amountToBePaid,
-            dueAmount: walletBalance,
-            creditBalance,
-            fullPaid:
-              payment.fullPaid ||
-              (openingBalance < 0 && amountToBePaid >= Math.abs(openingBalance)),
-            paymentMode: payment.PaymentMode,
-            transactionNo: payment.transactionNo,
-            comments: payment.comment,
-            imageProof: payment.paymentProof || "",
-            sms: payment.sms,
-          },
-        ],
-        { session }
-      );
+      if (existingWalletHistory) {
+        existingWalletHistory.amountToBePaid = amountToBePaid;
+        existingWalletHistory.dueAmount =
+          Number(existingWalletHistory.dueAmount || 0) + walletDelta;
+        existingWalletHistory.creditBalance = creditBalance;
+        existingWalletHistory.fullPaid =
+          payment.fullPaid ||
+          (openingBalance < 0 && amountToBePaid >= Math.abs(openingBalance));
+        existingWalletHistory.paymentMode = payment.PaymentMode;
+        existingWalletHistory.transactionNo = payment.transactionNo;
+        existingWalletHistory.comments = payment.comment;
+        existingWalletHistory.imageProof = payment.paymentProof || "";
+        existingWalletHistory.sms = payment.sms;
+        await existingWalletHistory.save({ session });
+      } else {
+        await AddUserWallet.create(
+          [
+            {
+              userId: user._id,
+              paymentId: payment._id,
+              totalAmount: openingBalance,
+              amountToBePaid,
+              dueAmount: walletBalance,
+              creditBalance,
+              fullPaid:
+                payment.fullPaid ||
+                (openingBalance < 0 && amountToBePaid >= Math.abs(openingBalance)),
+              paymentMode: payment.PaymentMode,
+              transactionNo: payment.transactionNo,
+              comments: payment.comment,
+              imageProof: payment.paymentProof || "",
+              sms: payment.sms,
+            },
+          ],
+          { session }
+        );
+      }
     });
   } finally {
     await session.endSession();
@@ -220,7 +309,7 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
     targetName: payment.ReceiptNo,
   });
 
-  if (payment.sms) {
+  if (shouldSendSms) {
     const user = await User.findById(payment.userId).select("generalInformation");
     const phone = user?.generalInformation?.phone;
     if (phone) {
@@ -250,11 +339,6 @@ exports.updatePendingPayment = catchAsync(async (req, res, next) => {
     return next(new AppError("Invalid payment ID", 400));
   }
 
-  const payment = await Payment.findOne({ _id: id, paymentStatus: "Pending" });
-  if (!payment) {
-    return next(new AppError("Pending payment not found", 404));
-  }
-
   const amount = Number(amountToBePaid);
   if (!Number.isFinite(amount) || amount <= 0) {
     return next(new AppError("Enter a valid payment amount", 400));
@@ -263,37 +347,109 @@ exports.updatePendingPayment = catchAsync(async (req, res, next) => {
     return next(new AppError("Payment mode is required", 400));
   }
 
-  const user = await User.findById(payment.userId).select("walletBalance");
-  if (!user) {
-    return next(new AppError("User not found", 404));
-  }
-
-  const parsedPaymentDate = paymentDate ? new Date(paymentDate) : payment.PaymentDate;
-  if (Number.isNaN(parsedPaymentDate.getTime())) {
+  const parsedPaymentDate = paymentDate ? new Date(paymentDate) : null;
+  if (parsedPaymentDate && Number.isNaN(parsedPaymentDate.getTime())) {
     return next(new AppError("Enter a valid payment date", 400));
   }
 
-  const updatedPayment = await Payment.findOneAndUpdate(
-    { _id: id, paymentStatus: "Pending" },
-    {
-      $set: {
-        totalAmount: amount,
-        amountToBePaid: amount,
-        dueAmount: Number(user.walletBalance || 0) + amount,
-        PaymentMode: paymentMode.trim(),
-        PaymentDate: parsedPaymentDate,
-        transactionNo: transactionNo || "",
-        comment: comment || "",
-        fullPaid: fullPaid === true || fullPaid === "true",
-      },
-    },
-    { new: true, runValidators: true }
-  );
-  if (!updatedPayment) {
-    return next(new AppError("Payment is no longer pending", 409));
+  const session = await mongoose.startSession();
+  let updatedPayment;
+  let walletBalance;
+  let creditBalance;
+  let shouldSendSms = false;
+
+  try {
+    await session.withTransaction(async () => {
+      const payment = await Payment.findOne({
+        _id: id,
+        paymentStatus: "Pending",
+      }).session(session);
+      if (!payment) throw new AppError("Pending payment not found", 404);
+
+      const user = await User.findById(payment.userId).session(session);
+      if (!user) throw new AppError("User not found", 404);
+
+      const openingBalance = Number(user.walletBalance || 0);
+      const walletHistory = await AddUserWallet.findOne({
+        paymentId: payment._id,
+      }).session(session);
+      const walletDelta =
+        amount - Number(walletHistory?.amountToBePaid || 0);
+      walletBalance = openingBalance + walletDelta;
+      creditBalance = Math.max(walletBalance, 0);
+
+      user.walletBalance = walletBalance;
+      user.creditBalance = creditBalance;
+      await user.save({ session });
+
+      payment.paymentSource = "wallet_top_up";
+      payment.totalAmount = amount;
+      payment.amountToBePaid = amount;
+      payment.dueAmount = walletBalance;
+      payment.PaymentMode = paymentMode.trim();
+      if (parsedPaymentDate) payment.PaymentDate = parsedPaymentDate;
+      payment.transactionNo = transactionNo || "";
+      payment.comment = comment || "";
+      payment.fullPaid = fullPaid === true || fullPaid === "true";
+      updatedPayment = await payment.save({ session });
+
+      if (walletHistory) {
+        walletHistory.amountToBePaid = amount;
+        walletHistory.dueAmount = walletBalance;
+        walletHistory.creditBalance = creditBalance;
+        walletHistory.fullPaid = updatedPayment.fullPaid;
+        walletHistory.paymentMode = updatedPayment.PaymentMode;
+        walletHistory.transactionNo = updatedPayment.transactionNo;
+        walletHistory.comments = updatedPayment.comment;
+        walletHistory.imageProof = updatedPayment.paymentProof || "";
+        walletHistory.sms = updatedPayment.sms;
+        await walletHistory.save({ session });
+      } else {
+        shouldSendSms = Boolean(updatedPayment.sms);
+        await AddUserWallet.create(
+          [
+            {
+              userId: user._id,
+              paymentId: updatedPayment._id,
+              totalAmount: openingBalance,
+              amountToBePaid: amount,
+              dueAmount: walletBalance,
+              creditBalance,
+              fullPaid: updatedPayment.fullPaid,
+              paymentMode: updatedPayment.PaymentMode,
+              transactionNo: updatedPayment.transactionNo,
+              comments: updatedPayment.comment,
+              imageProof: updatedPayment.paymentProof || "",
+              sms: updatedPayment.sms,
+            },
+          ],
+          { session }
+        );
+      }
+    });
+  } finally {
+    await session.endSession();
   }
 
-  return successResponse(res, "Pending payment updated successfully", updatedPayment);
+  if (shouldSendSms) {
+    const user = await User.findById(updatedPayment.userId).select("generalInformation");
+    const phone = user?.generalInformation?.phone;
+    if (phone) {
+      sendWhatsappNotification(
+        phone,
+        "add_payment1",
+        [user.generalInformation?.name || "Customer", String(amount)]
+      ).catch((err) =>
+        console.error("[WhatsApp] Notification failed in updatePendingPayment:", err.message)
+      );
+    }
+  }
+
+  return successResponse(res, "Pending payment updated and wallet updated", {
+    payment: updatedPayment,
+    walletBalance,
+    creditBalance,
+  });
 });
 
 //

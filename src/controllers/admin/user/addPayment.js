@@ -20,113 +20,142 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
     paymentDate,
   } = req.body;
 
-  if (!userId || !paymentMode) {
+  if (!userId || typeof paymentMode !== "string" || !paymentMode.trim()) {
     return next(new AppError("Required fields missing", 400));
   }
 
-  const user = await User.findById(userId);
-  if (!user) {
-    return next(new AppError("User not found", 404));
+  const requestedAmount = Number(amountToBePaid);
+  const isFullPaid = fullPaid === true || fullPaid === "true";
+  if (!isFullPaid && (!Number.isFinite(requestedAmount) || requestedAmount <= 0)) {
+    return next(new AppError("Invalid amount to be paid", 400));
   }
 
-  const currentBalance = Number(user.walletBalance || 0);
-  let paidAmount = 0;
-
-  // FULL PAID → only clears negative dues
-  if (fullPaid === true || fullPaid === "true") {
-    if (currentBalance >= 0) {
-      return next(new AppError("No due to clear for this user", 400));
-    }
-    paidAmount = Math.abs(currentBalance);
-  }
-  // NORMAL PAYMENT (can be any amount)
-  else {
-    if (!amountToBePaid || Number(amountToBePaid) <= 0) {
-      return next(new AppError("Invalid amount to be paid", 400));
-    }
-    paidAmount = Number(amountToBePaid);
+  const parsedPaymentDate = paymentDate ? new Date(paymentDate) : new Date();
+  if (Number.isNaN(parsedPaymentDate.getTime())) {
+    return next(new AppError("Enter a valid payment date", 400));
   }
 
   const imageProof = req.files?.imageProof?.[0]?.path || "";
-  const receiptNo = await generateReceiptNo();
-
-  // ── Immediately update wallet balance ──────────────────────────────────────
   const session = await mongoose.startSession();
   let payment;
-  let newWalletBalance;
+  let walletBalance;
   let creditBalance;
+  let paidAmount;
 
   try {
     await session.withTransaction(async () => {
-      newWalletBalance = currentBalance + paidAmount;
-      creditBalance = Math.max(newWalletBalance, 0);
+      const user = await User.findById(userId).session(session);
+      if (!user) throw new AppError("User not found", 404);
 
-      // Update user wallet right away
-      user.walletBalance = newWalletBalance;
+      const openingBalance = Number(user.walletBalance || 0);
+      if (isFullPaid) {
+        if (openingBalance >= 0) {
+          throw new AppError("No due to clear for this user", 400);
+        }
+        paidAmount = Math.abs(openingBalance);
+      } else {
+        paidAmount = requestedAmount;
+      }
+
+      payment = await Payment.findOne({
+        userId,
+        paymentStatus: "Pending",
+        amountToBePaid: 0,
+      })
+        .sort({ createdAt: 1 })
+        .session(session);
+
+      if (!payment) {
+        payment = await Payment.findOne({
+          userId,
+          paymentStatus: "Pending",
+        })
+          .sort({ createdAt: 1 })
+          .session(session);
+      }
+
+      if (!payment) {
+        payment = new Payment({
+          ReceiptNo: await generateReceiptNo(),
+          userId,
+        });
+      }
+
+      const walletHistory = await AddUserWallet.findOne({
+        paymentId: payment._id,
+      }).session(session);
+      const walletDelta =
+        paidAmount - Number(walletHistory?.amountToBePaid || 0);
+      walletBalance = openingBalance + walletDelta;
+      creditBalance = Math.max(walletBalance, 0);
+
+      user.walletBalance = walletBalance;
       user.creditBalance = creditBalance;
       await user.save({ session });
 
-      // Create payment as Completed immediately
-      payment = await Payment.create(
-        [
-          {
-            ReceiptNo: receiptNo,
-            userId,
-            totalAmount: paidAmount,
-            amountToBePaid: paidAmount,
-            dueAmount: newWalletBalance,
-            PaymentDate: paymentDate ? new Date(paymentDate) : new Date(),
-            PaymentMode: paymentMode,
-            transactionNo,
-            comment: comments,
-            paymentProof: imageProof,
-            // paymentStatus: "Completed",
-            fullPaid: fullPaid === true || fullPaid === "true",
-            sms: sms === true || sms === "true",
-          },
-        ],
-        { session }
-      );
-      payment = payment[0];
+      payment.paymentSource = "wallet_top_up";
+      payment.totalAmount = paidAmount;
+      payment.amountToBePaid = paidAmount;
+      payment.dueAmount = walletBalance;
+      payment.PaymentDate = parsedPaymentDate;
+      payment.PaymentMode = paymentMode.trim();
+      payment.transactionNo = transactionNo || "";
+      payment.comment =
+        comments || payment.comment || "Wallet payment awaiting confirmation";
+      payment.paymentProof = imageProof || payment.paymentProof || "";
+      payment.fullPaid = isFullPaid;
+      payment.sms = sms === true || sms === "true";
+      payment.paymentStatus = "Pending";
+      await payment.save({ session });
 
-      // Create wallet history entry
-      await AddUserWallet.create(
-        [
-          {
-            userId,
-            paymentId: payment._id,
-            totalAmount: currentBalance,
-            amountToBePaid: paidAmount,
-            dueAmount: newWalletBalance,
-            creditBalance,
-            fullPaid: fullPaid === true || fullPaid === "true",
-            paymentMode,
-            transactionNo: transactionNo || "",
-            comments: comments || "",
-            imageProof,
-            sms: sms === true || sms === "true",
-          },
-        ],
-        { session }
-      );
+      if (walletHistory) {
+        walletHistory.amountToBePaid = paidAmount;
+        walletHistory.dueAmount = walletBalance;
+        walletHistory.creditBalance = creditBalance;
+        walletHistory.fullPaid = isFullPaid;
+        walletHistory.paymentMode = paymentMode.trim();
+        walletHistory.transactionNo = transactionNo || "";
+        walletHistory.comments = payment.comment;
+        walletHistory.imageProof = payment.paymentProof || "";
+        walletHistory.sms = payment.sms;
+        await walletHistory.save({ session });
+      } else {
+        await AddUserWallet.create(
+          [
+            {
+              userId,
+              paymentId: payment._id,
+              totalAmount: openingBalance,
+              amountToBePaid: paidAmount,
+              dueAmount: walletBalance,
+              creditBalance,
+              fullPaid: isFullPaid,
+              paymentMode: paymentMode.trim(),
+              transactionNo: transactionNo || "",
+              comments: payment.comment,
+              imageProof: payment.paymentProof || "",
+              sms: payment.sms,
+            },
+          ],
+          { session }
+        );
+      }
     });
   } finally {
     await session.endSession();
   }
 
-  // Activity log (outside transaction, non-critical)
   createLog({
     userId,
     type: "Wallet Payment Added",
     description: `Payment of ${paidAmount} added and wallet updated for ${userId}`,
     details: {
       paymentId: payment._id,
-      amountPaid: paidAmount,
+      amountToBePaid: paidAmount,
       paymentMode,
       transactionNo,
-      walletBalance: newWalletBalance,
-      creditBalance,
-      paymentStatus: "Completed",
+      walletBalance,
+      paymentStatus: "Pending",
       recordedById: req.user?._id,
       recordedByRole: req.user?.role,
     },
@@ -142,7 +171,6 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
     targetName: payment.ReceiptNo,
   }).catch((err) => console.error("[createLog] addPayment error:", err.message));
 
-  // WhatsApp notification (non-critical)
   if (sms === true || sms === "true") {
     const freshUser = await User.findById(userId).select("generalInformation");
     const phone = freshUser?.generalInformation?.phone;
@@ -157,10 +185,10 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
     }
   }
 
-  res.status(200).json({
+  return res.status(200).json({
     status: true,
-    message: "Payment added and wallet updated successfully",
-    walletBalance: newWalletBalance,
+    message: "Payment saved as pending and wallet updated successfully",
+    walletBalance,
     creditBalance,
     payment,
   });

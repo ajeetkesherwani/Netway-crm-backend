@@ -2,6 +2,7 @@ const { default: mongoose } = require("mongoose");
 const User = require("../../../models/user");
 const ActivityLog = require("../../../models/activityLog");
 const PurchasedPlan = require("../../../models/purchasedPlan");
+const UserPackage = require("../../../models/userPackage");
 const AppError = require("../../../utils/AppError");
 const catchAsync = require("../../../utils/catchAsync");
 const { successResponse } = require("../../../utils/responseHandler");
@@ -205,11 +206,76 @@ exports.getUserList = catchAsync(async (req, res, next) => {
   const users = await User.find(query).sort({ createdAt: -1 }).lean();
   if (!users) return next(new AppError("User not found", 404));
 
+  const userIds = users.map((user) => user._id);
+  const now = new Date();
+  const [purchasedPlans, userPackages] = users.length
+    ? await Promise.all([
+        PurchasedPlan.find({
+          userId: { $in: userIds },
+          status: { $in: ["active", "pending"] },
+          $or: [
+            { expiryDate: { $gte: now } },
+            { endDate: { $gte: now } },
+            { "renewals.newExpiryDate": { $gte: now } },
+          ],
+        })
+          .select("userId packageId packageName status expiryDate endDate isRenewed renewals purchaseDate startDate createdAt")
+          .sort({ startDate: -1, purchaseDate: -1 })
+          .populate("packageId", "name")
+          .lean(),
+        UserPackage.find({
+          userId: { $in: userIds },
+          status: "active",
+          endDate: { $gte: now },
+        })
+          .select("userId packageId packageName endDate startDate createdAt")
+          .sort({ startDate: -1, createdAt: -1 })
+          .populate("packageId", "name")
+          .lean(),
+      ])
+    : [[], []];
+  const currentPlanCandidates = [...purchasedPlans, ...userPackages]
+    .map((plan) => {
+      const renewalDates = (plan.renewals || [])
+        .map((renewal) => new Date(renewal.newExpiryDate))
+        .filter((date) => !Number.isNaN(date.getTime()));
+      const expiryDate =
+        plan.isRenewed && renewalDates.length
+          ? new Date(Math.max(...renewalDates.map((date) => date.getTime())))
+          : new Date(plan.expiryDate || plan.endDate);
+
+      return { plan, expiryDate };
+    })
+    .filter(
+      ({ expiryDate }) =>
+        !Number.isNaN(expiryDate.getTime()) && expiryDate >= now
+    )
+    .sort((a, b) => {
+      const aStart = new Date(
+        a.plan.startDate || a.plan.purchaseDate || a.plan.createdAt || 0
+      );
+      const bStart = new Date(
+        b.plan.startDate || b.plan.purchaseDate || b.plan.createdAt || 0
+      );
+      return bStart - aStart;
+    });
+  const currentPlanByUser = new Map();
+  currentPlanCandidates.forEach(({ plan, expiryDate }) => {
+    const userId = String(plan.userId);
+    if (!currentPlanByUser.has(userId)) {
+      currentPlanByUser.set(userId, {
+        packageName: plan.packageName || plan.packageId?.name || "",
+        expiryDate,
+      });
+    }
+  });
+
   // Explicitly add IPACCT IDs and serverType to the root level for easy access in frontend
-  const mappedUsers = users.map(user => {
+  const mappedUsers = users.map((user) => {
     user.ipactId = user.generalInformation?.ipactId || "";
     user.ipacctCustomerId = user.generalInformation?.ipacctCustomerId || "";
     user.serverType = user.generalInformation?.serverType || null;
+    user.currentPlan = currentPlanByUser.get(String(user._id)) || null;
     return user;
   });
 

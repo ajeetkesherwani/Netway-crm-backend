@@ -1,4 +1,5 @@
 const Payment = require("../../../models/payment");
+const AddUserWallet = require("../../../models/AddUserWallet");
 const User = require("../../../models/user");
 const catchAsync = require("../../../utils/catchAsync");
 
@@ -102,10 +103,29 @@ if (lco) {
     .sort({ createdAt: -1 });
     console.log(payments, "payments");
 
-  const total = payments.length;
+  const paymentIds = payments.map((payment) => payment._id);
+  const walletHistory = await AddUserWallet.find({
+    paymentId: { $in: paymentIds },
+  })
+    .select("paymentId amountToBePaid")
+    .lean();
+  const creditedAmountByPaymentId = new Map(
+    walletHistory.map((history) => [
+      String(history.paymentId),
+      Number(history.amountToBePaid || 0),
+    ])
+  );
+  const paymentsWithWalletBalance = payments.map((payment) => {
+    const paymentData = payment.toObject();
+    paymentData.walletCreditedAmount =
+      creditedAmountByPaymentId.get(String(payment._id)) || 0;
+    return paymentData;
+  });
+
+  const total = paymentsWithWalletBalance.length;
 
   res.json({
-    data: payments,
+    data: paymentsWithWalletBalance,
     total,
   });
 });

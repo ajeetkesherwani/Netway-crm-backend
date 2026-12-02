@@ -8,7 +8,7 @@ exports.getCompletePayments = async (req, res) => {
       .populate({
         path: 'userId',
         select: 'generalInformation.name generalInformation.username generalInformation.email'
-      }).select('ReceiptNo userId totalAmount dueAmount PaymentDate paymentStatus');
+      }).select('ReceiptNo userId totalAmount amountToBePaid dueAmount PaymentDate PaymentMode paymentStatus');
     console.log(completePayments);
     successResponse(res, 'Complete payments fetched successfully', completePayments);
   } catch (error) {

@@ -1,5 +1,6 @@
 const User = require("../../../models/user");
 const PurchasedPlan = require("../../../models/purchasedPlan");
+const UserPackage = require("../../../models/userPackage");
 const catchAsync = require("../../../utils/catchAsync");
 const AppError = require("../../../utils/AppError");
 const { successResponse } = require("../../../utils/responseHandler");
@@ -39,7 +40,7 @@ const getEffectiveExpiry = (plan) => {
     return new Date(Math.max(...renewalDates.map((date) => date.getTime())));
   }
 
-  const expiryDate = new Date(plan.expiryDate);
+  const expiryDate = new Date(plan.expiryDate || plan.endDate);
   return Number.isNaN(expiryDate.getTime()) ? null : expiryDate;
 };
 
@@ -68,9 +69,16 @@ const getLatestPlansByUser = (plans) => {
 
     const userId = String(plan.userId);
     const current = latestPlans.get(userId);
-    const purchaseTime = new Date(plan.purchaseDate || 0).getTime();
+    const purchaseTime = new Date(
+      plan.purchaseDate || plan.startDate || plan.createdAt || 0
+    ).getTime();
     const currentPurchaseTime = current
-      ? new Date(current.plan.purchaseDate || 0).getTime()
+      ? new Date(
+          current.plan.purchaseDate ||
+            current.plan.startDate ||
+            current.plan.createdAt ||
+            0
+        ).getTime()
       : 0;
 
     if (
@@ -89,24 +97,36 @@ const getLatestPlansByUser = (plans) => {
 const getCalendarData = async (req) => {
   const users = await User.find(getRoleUserQuery(req.user))
     .select(
-      "_id status generalInformation.name generalInformation.email generalInformation.phone addressDetails.permanentAddress.addressine1"
+      "_id status walletBalance generalInformation.name generalInformation.email generalInformation.phone addressDetails.permanentAddress.addressine1"
     )
     .lean();
 
-  const plans = users.length
-    ? await PurchasedPlan.find({
-        userId: { $in: users.map((user) => user._id) },
-      })
-        .select("userId packageId status expiryDate isRenewed renewals purchaseDate")
-        .populate("packageId", "name")
-        .lean()
-    : [];
+  const userIds = users.map((user) => user._id);
+  const [purchasedPlans, userPackages] = users.length
+    ? await Promise.all([
+        PurchasedPlan.find({
+          userId: { $in: userIds },
+          status: { $in: ["active", "expired"] },
+        })
+          .select("userId packageId packageName status expiryDate endDate isRenewed renewals purchaseDate startDate createdAt")
+          .populate("packageId", "name")
+          .lean(),
+        UserPackage.find({
+          userId: { $in: userIds },
+          status: { $in: ["active", "expired"] },
+        })
+          .select("userId packageId packageName status endDate startDate createdAt")
+          .populate("packageId", "name")
+          .lean(),
+      ])
+    : [[], []];
+  const plans = [...purchasedPlans, ...userPackages];
 
   const usersById = new Map(users.map((user) => [String(user._id), user]));
   const latestPlans = getLatestPlansByUser(plans);
   const today = startOfDay(new Date());
-  const upcomingDates = Array.from({ length: 11 }, (_, index) =>
-    addDays(today, index)
+  const upcomingDates = Array.from({ length: 10 }, (_, index) =>
+    addDays(today, index + 1)
   );
   const expiredDates = Array.from({ length: 10 }, (_, index) =>
     addDays(today, -(index + 1))
@@ -124,7 +144,7 @@ const getCalendarData = async (req) => {
       ...user,
       renewalPlan: {
         planId: plan._id,
-        planName: plan.packageId?.name || "N/A",
+        planName: plan.packageName || plan.packageId?.name || "N/A",
         expiryDate,
         status: plan.status,
       },
@@ -132,7 +152,7 @@ const getCalendarData = async (req) => {
 
     if (
       plan.status === "active" &&
-      expiryDay >= today &&
+      expiryDay >= addDays(today, 1) &&
       expiryDay <= addDays(today, 10)
     ) {
       const usersForDate = upcomingByDate.get(dateKey) || [];
@@ -187,7 +207,7 @@ exports.getRenewalCalendarUsers = catchAsync(async (req, res, next) => {
   const today = startOfDay(new Date());
   const isInRange =
     type === "upcoming"
-      ? selectedDate >= today && selectedDate <= addDays(today, 10)
+      ? selectedDate > today && selectedDate <= addDays(today, 10)
       : selectedDate >= addDays(today, -10) && selectedDate < today;
 
   if (!isInRange) {

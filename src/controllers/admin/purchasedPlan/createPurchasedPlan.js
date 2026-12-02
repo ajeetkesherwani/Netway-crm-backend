@@ -193,6 +193,7 @@ exports.createPurchasedPlan = catchAsync(async (req, res, next) => {
   const payment = await Payment.create({
     ReceiptNo: receiptNo,
     userId,
+    paymentSource: "plan_purchase",
     totalAmount: walletBeforePayment,
     amountToBePaid: paidAmount,
     dueAmount: walletAfterPayment,

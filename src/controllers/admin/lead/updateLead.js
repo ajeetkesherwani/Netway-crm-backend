@@ -1,4 +1,5 @@
 const Lead = require("../../../models/lead");
+const LeadStage = require("../../../models/leadStage");
 const AppError = require("../../../utils/AppError");
 const catchAsync = require("../../../utils/catchAsync");
 const { successResponse } = require("../../../utils/responseHandler");
@@ -29,6 +30,7 @@ exports.updateLead = catchAsync(async (req, res, next) => {
     assignToId,
     assignToModel,
     stage,
+    isConverted,
   } = req.body;
 
   // ── Parse & merge documents ───────────────────────────────────────────────
@@ -98,7 +100,27 @@ exports.updateLead = catchAsync(async (req, res, next) => {
     }
   }
   if (assignToModel !== undefined) lead.assignToModel = assignToModel || null;
-  if (stage !== undefined) lead.stage = stage;
+  if (stage !== undefined) {
+    const normalizedStage = String(stage).trim();
+    const legacyStages = ["New", "Contacted", "Qualified", "Converted", "Lost"];
+    if (
+      !normalizedStage ||
+      (!legacyStages.includes(normalizedStage) &&
+        !(await LeadStage.exists({ leadName: normalizedStage })))
+    ) {
+      return next(new AppError("Selected lead stage is invalid", 400));
+    }
+    lead.stage = normalizedStage;
+  }
+  if (isConverted !== undefined) {
+    const shouldBeConverted = isConverted === true || isConverted === "true";
+    if (shouldBeConverted && !lead.convertedAt) {
+      lead.convertedAt = new Date();
+    } else if (!shouldBeConverted) {
+      lead.convertedAt = null;
+    }
+    lead.isConverted = shouldBeConverted;
+  }
   lead.documents = updatedDocuments;
 
   await lead.save();

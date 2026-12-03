@@ -55,7 +55,7 @@ const invoiceSchema = new mongoose.Schema(
     },
     addedByType: {
       type: String,
-      enum: ["Admin", "Reseller", "Lco", "User"],
+      enum: ["Admin", "Reseller", "Lco", "User", "Staff"],
     },
     comment: {
       type: String,

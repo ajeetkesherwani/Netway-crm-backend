@@ -3,6 +3,13 @@ const AppError = require("../../../utils/AppError");
 const catchAsync = require("../../../utils/catchAsync");
 const { successResponse } = require("../../../utils/responseHandler");
 
+const creatorSelect = "adminName resellerName lcoName staffName name";
+const populateCreator = (query) =>
+  query.populate({
+    path: "createdById",
+    select: creatorSelect,
+  });
+
 const validateStage = (leadName, sortOrder) => {
   const normalizedName = typeof leadName === "string" ? leadName.trim() : "";
   const normalizedSortOrder = Number(sortOrder);
@@ -36,17 +43,36 @@ exports.createLeadStage = catchAsync(async (req, res, next) => {
     return next(new AppError("Lead stage name already exists", 409));
   }
 
-  const leadStage = await LeadStage.create(validated);
+  const creatorModelByRole = {
+    Admin: "Admin",
+    Reseller: "Retailer",
+    Lco: "Lco",
+    Staff: "Staff",
+  };
+  const createdByType = creatorModelByRole[req.user.role];
+  if (!createdByType) {
+    return next(new AppError("Unsupported lead stage creator role", 400));
+  }
+
+  const leadStage = await LeadStage.create({
+    ...validated,
+    createdById: req.user._id,
+    createdByType,
+    createdByRole: req.user.roleName || req.user.role,
+  });
+  await populateCreator(leadStage);
   return successResponse(res, "Lead stage created successfully", leadStage, 201);
 });
 
 exports.getLeadStages = catchAsync(async (req, res) => {
-  const leadStages = await LeadStage.find().sort({ sortOrder: 1, createdAt: 1 });
+  const leadStages = await populateCreator(
+    LeadStage.find().sort({ sortOrder: 1, createdAt: 1 })
+  );
   return successResponse(res, "Lead stages fetched successfully", leadStages);
 });
 
 exports.getLeadStage = catchAsync(async (req, res, next) => {
-  const leadStage = await LeadStage.findById(req.params.id);
+  const leadStage = await populateCreator(LeadStage.findById(req.params.id));
   if (!leadStage) {
     return next(new AppError("Lead stage not found", 404));
   }

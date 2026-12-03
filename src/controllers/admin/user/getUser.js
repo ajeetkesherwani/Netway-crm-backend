@@ -234,8 +234,11 @@ exports.getUserList = catchAsync(async (req, res, next) => {
           .lean(),
       ])
     : [[], []];
-  const currentPlanCandidates = [...purchasedPlans, ...userPackages]
-    .map((plan) => {
+  const currentPlanCandidates = [
+    ...purchasedPlans.map((plan) => ({ plan, isPurchasedPlan: true })),
+    ...userPackages.map((plan) => ({ plan, isPurchasedPlan: false })),
+  ]
+    .map(({ plan, isPurchasedPlan }) => {
       const renewalDates = (plan.renewals || [])
         .map((renewal) => new Date(renewal.newExpiryDate))
         .filter((date) => !Number.isNaN(date.getTime()));
@@ -244,7 +247,7 @@ exports.getUserList = catchAsync(async (req, res, next) => {
           ? new Date(Math.max(...renewalDates.map((date) => date.getTime())))
           : new Date(plan.expiryDate || plan.endDate);
 
-      return { plan, expiryDate };
+      return { plan, expiryDate, isPurchasedPlan };
     })
     .filter(
       ({ expiryDate }) =>
@@ -260,10 +263,27 @@ exports.getUserList = catchAsync(async (req, res, next) => {
       return bStart - aStart;
     });
   const currentPlanByUser = new Map();
-  currentPlanCandidates.forEach(({ plan, expiryDate }) => {
+  const currentPurchasedPlanByUser = new Map();
+  currentPlanCandidates.forEach(({ plan, expiryDate, isPurchasedPlan }) => {
     const userId = String(plan.userId);
     if (!currentPlanByUser.has(userId)) {
-      currentPlanByUser.set(userId, {
+      const currentPlan = {
+        packageName: plan.packageName || plan.packageId?.name || "",
+        expiryDate,
+      };
+      currentPlanByUser.set(userId, currentPlan);
+    }
+
+    const planStartDate = new Date(
+      plan.startDate || plan.purchaseDate || plan.createdAt || 0
+    );
+    if (
+      isPurchasedPlan &&
+      plan.status === "active" &&
+      planStartDate <= now &&
+      !currentPurchasedPlanByUser.has(userId)
+    ) {
+      currentPurchasedPlanByUser.set(userId, {
         packageName: plan.packageName || plan.packageId?.name || "",
         expiryDate,
       });
@@ -276,6 +296,8 @@ exports.getUserList = catchAsync(async (req, res, next) => {
     user.ipacctCustomerId = user.generalInformation?.ipacctCustomerId || "";
     user.serverType = user.generalInformation?.serverType || null;
     user.currentPlan = currentPlanByUser.get(String(user._id)) || null;
+    user.currentPurchasedPlan =
+      currentPurchasedPlanByUser.get(String(user._id)) || null;
     return user;
   });
 

@@ -11,6 +11,22 @@ const PaymentSchema = new mongoose.Schema({
     ref: 'User', 
     required: true
   },
+  invoiceId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Invoice",
+  },
+  addedById: {
+    type: mongoose.Schema.Types.ObjectId,
+    refPath: "addedByType",
+  },
+  addedByType: {
+    type: String,
+    enum: ["Admin", "Retailer", "Lco", "Staff", "User"],
+  },
+  addedByRole: {
+    type: String,
+    default: "",
+  },
   paymentSource: {
     type: String,
     enum: ['plan_purchase', 'wallet_top_up']

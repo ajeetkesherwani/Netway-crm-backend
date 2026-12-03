@@ -8,7 +8,7 @@ const { createLog } = require("../../../utils/userLogActivity");
 const { sendWhatsappNotification } = require("../../../services/whatsappService");
 const getWalletTransactionEffect = require("../../../utils/walletTransaction");
 const mongoose = require("mongoose");
-const { getLedgerCreatorModel } = require("../../../utils/ledgerCreator");
+const { getLedgerCreator } = require("../../../utils/ledgerCreator");
 const { syncUserLedger } = require("../../../services/customerLedger");
 
 exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
@@ -109,9 +109,11 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
       payment.invoiceId = undefined;
       payment.transactionType = "Credit";
       payment.walletAdjustmentEffect = 0;
-      payment.addedById = req.user?._id;
-      payment.addedByType = getLedgerCreatorModel(req.user?.role);
-      payment.addedByRole = req.user?.roleName || req.user?.role || "";
+      const creator = getLedgerCreator(req.user);
+      payment.addedById = creator.createdById;
+      payment.addedByType = creator.createdByModel;
+      payment.addedByRole = creator.createdByRole;
+      payment.addedByName = creator.createdByName;
       payment.totalAmount = paidAmount;
       payment.amountToBePaid = paidAmount;
       payment.dueAmount = walletBalance;

@@ -1,4 +1,5 @@
 const Payment = require("../../../models/payment");
+const PlanPayment = require("../../../models/planPayment");
 const AddUserWallet = require("../../../models/AddUserWallet");
 const User = require("../../../models/user");
 const catchAsync = require("../../../utils/catchAsync");
@@ -14,6 +15,7 @@ exports.getFilteredPayments = catchAsync(async (req, res) => {
     zone,
     reseller,
     lco,
+    createdBy,
       paymentStatus,
   } = req.query;
 
@@ -21,6 +23,8 @@ exports.getFilteredPayments = catchAsync(async (req, res) => {
      PAYMENT FILTER
   ------------------------- */
   const paymentFilter = {};
+
+  if (createdBy) paymentFilter.addedById = createdBy;
 
   if (paymentStatus) {
     const normalized = paymentStatus.trim();
@@ -41,7 +45,11 @@ exports.getFilteredPayments = catchAsync(async (req, res) => {
   if (fromDate || toDate) {
     paymentFilter.createdAt = {};
     if (fromDate) paymentFilter.createdAt.$gte = new Date(fromDate);
-    if (toDate) paymentFilter.createdAt.$lte = new Date(toDate);
+    if (toDate) {
+      const endOfDay = new Date(toDate);
+      endOfDay.setHours(23, 59, 59, 999);
+      paymentFilter.createdAt.$lte = endOfDay;
+    }
   }
 
   /* -------------------------
@@ -52,16 +60,26 @@ exports.getFilteredPayments = catchAsync(async (req, res) => {
   if (userId) userFilter._id = userId;
 
 if (name) {
-  const searchRegex = { $regex: name.trim(), $options: "i" };
+  const escapedName = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const searchRegex = { $regex: escapedName, $options: "i" };
 
   userFilter.$or = [
     { "generalInformation.name": searchRegex },
+    { "generalInformation.username": searchRegex },
+    { "generalInformation.UserId": searchRegex },
     { "generalInformation.phone": searchRegex },   
     { "generalInformation.email": searchRegex },     
   ];
 }
 
-  if (status) userFilter.status = status;
+  if (status) {
+    const statusMap = {
+      active: "active",
+      inactive: "Inactive",
+      suspended: "Suspend",
+    };
+    userFilter.status = statusMap[status.toLowerCase()] || status;
+  }
   if (area) userFilter["addressDetails.area"] = area;
   if (zone) userFilter["addressDetails.subZone"] = zone;
 
@@ -100,6 +118,7 @@ if (lco) {
   ------------------------- */
   const payments = await Payment.find(paymentFilter)
     .populate("userId", "generalInformation status walletBalance")
+    .populate("addedById", "adminName resellerName lcoName staffName name")
     .sort({ createdAt: -1 });
     console.log(payments, "payments");
 
@@ -127,10 +146,47 @@ if (lco) {
     return paymentData;
   });
 
-  const total = paymentsWithWalletBalance.length;
+  const paidPlanPayments =
+    paymentStatus?.trim().toLowerCase() === "completed" && !createdBy
+      ? await PlanPayment.find({
+          status: "Paid",
+          ...(paymentFilter.createdAt && {
+            createdAt: paymentFilter.createdAt,
+          }),
+          ...(paymentFilter.userId && { userId: paymentFilter.userId }),
+        })
+          .populate("userId", "generalInformation status walletBalance")
+          .populate("packageId", "name")
+        .populate("invoiceId", "invoiceNumber")
+          .sort({ createdAt: -1 })
+          .lean()
+      : [];
+  const normalizedPlanPayments = paidPlanPayments.map((payment) => ({
+    ...payment,
+    invoiceNumber: payment.invoiceId?.invoiceNumber || "",
+    ReceiptNo: payment.invoiceId?.invoiceNumber || "",
+    invoiceId: payment.invoiceId,
+    totalAmount: payment.amount,
+    amountToBePaid: payment.amount,
+    dueAmount: 0,
+    PaymentDate: payment.processedAt || payment.createdAt,
+    PaymentMode: "Online (CCAvenue)",
+    paymentStatus: "Completed",
+    orderId: payment.orderId,
+    transactionNo: payment.gatewayTrackingId || "",
+    packageName: payment.packageId?.name || "",
+    payBy: "Customer",
+    addedByName: "Customer",
+    addedByRole: "User",
+  }));
+  const data = [...paymentsWithWalletBalance, ...normalizedPlanPayments].sort(
+    (a, b) =>
+      new Date(b.createdAt || b.PaymentDate) -
+      new Date(a.createdAt || a.PaymentDate)
+  );
 
   res.json({
-    data: paymentsWithWalletBalance,
-    total,
+    data,
+    total: data.length,
   });
 });

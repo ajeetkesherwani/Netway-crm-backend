@@ -11,6 +11,13 @@ const getLedgerCreator = (actor) => ({
   createdById: actor?._id || null,
   createdByModel: creatorModelByRole[actor?.role] || null,
   createdByRole: actor?.roleName || actor?.role || "",
+  createdByName:
+    actor?.name ||
+    actor?.adminName ||
+    actor?.resellerName ||
+    actor?.lcoName ||
+    actor?.staffName ||
+    "",
 });
 
 const getLedgerCreatorModel = (role) => creatorModelByRole[role] || null;

@@ -8,7 +8,12 @@ exports.getPendingPayments = async (req, res) => {
       .populate({
         path: 'userId',
         select: 'generalInformation.name generalInformation.username generalInformation.email'
-      }).select('ReceiptNo userId totalAmount amountToBePaid dueAmount PaymentDate PaymentMode paymentStatus');
+      })
+      .populate({
+        path: 'addedById',
+        select: 'adminName resellerName lcoName staffName name'
+      })
+      .select('ReceiptNo userId totalAmount amountToBePaid dueAmount PaymentDate PaymentMode paymentStatus addedById addedByType addedByRole addedByName');
     console.log(pendingPayments);
     successResponse(res, 'Pending payments fetched successfully', pendingPayments);
   } catch (error) {

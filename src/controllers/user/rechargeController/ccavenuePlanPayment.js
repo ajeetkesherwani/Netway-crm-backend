@@ -5,8 +5,10 @@ const catchAsync = require("../../../utils/catchAsync");
 const { successResponse } = require("../../../utils/responseHandler");
 const Package = require("../../../models/package");
 const PlanPayment = require("../../../models/planPayment");
+const Invoice = require("../../../models/invoice");
 const { getCCAvenueConfig } = require("../../../config/ccavenue.config");
 const { encrypt, decrypt } = require("../../../utils/ccavenueCrypto");
+const generateInvoiceNumber = require("../../../utils/generateInvoiceNumber");
 const {
   getPlanPrice,
   activatePaidPlan,
@@ -192,7 +194,7 @@ const reconcilePaymentWithCCAvenue = async (payment, config, callbackTrackingId)
 
   if (!isPaid) {
     const status = isFinalFailure ? "Failed" : "Pending";
-    await PlanPayment.updateOne(
+    const statusUpdate = await PlanPayment.updateOne(
       { _id: payment._id, status: { $in: ["Pending", "Failed"] } },
       {
         $set: {
@@ -205,6 +207,17 @@ const reconcilePaymentWithCCAvenue = async (payment, config, callbackTrackingId)
         ...(isFinalFailure ? {} : { $unset: { processedAt: "" } }),
       }
     );
+    if (payment.invoiceId && statusUpdate.matchedCount > 0) {
+      await Invoice.updateOne(
+        { _id: payment.invoiceId },
+        {
+          $set: {
+            paymentStatus: status,
+            paidAmount: 0,
+          },
+        }
+      );
+    }
     if (isFinalFailure && payment.status !== "Failed") {
       await createUserActivityLog({
         userId: payment.userId,
@@ -275,6 +288,18 @@ const reconcilePaymentWithCCAvenue = async (payment, config, callbackTrackingId)
       orderId: payment.orderId,
       validity: plan.validity,
     });
+
+    if (claimedPayment.invoiceId) {
+      await Invoice.updateOne(
+        { _id: claimedPayment.invoiceId },
+        {
+          $set: {
+            paymentStatus: "Paid",
+            paidAmount: payment.amount,
+          },
+        }
+      );
+    }
 
     claimedPayment.status = "Paid";
     claimedPayment.gatewayTrackingId =
@@ -376,10 +401,23 @@ exports.createPlanPayment = catchAsync(async (req, res, next) => {
   }
 
   const orderId = `NW${Date.now()}${crypto.randomBytes(4).toString("hex")}`;
+  const invoice = await Invoice.create({
+    invoiceNumber: await generateInvoiceNumber(),
+    userId: user._id,
+    package: packageId,
+    packageName: matchedPackage.name,
+    amount,
+    paidAmount: 0,
+    addedById: user._id,
+    addedByType: "User",
+    comment: "CCAvenue plan payment",
+    paymentStatus: "Pending",
+  });
   const payment = await PlanPayment.create({
     orderId,
     userId: user._id,
     packageId,
+    invoiceId: invoice._id,
     amount,
   });
 

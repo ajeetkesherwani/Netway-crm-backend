@@ -1,4 +1,3 @@
-const Role = require("../../../models/role");
 const Staff = require("../../../models/Staff");
 const Retailer = require("../../../models/retailer");
 const Lco = require("../../../models/lco");
@@ -8,7 +7,7 @@ const { successResponse } = require("../../../utils/responseHandler");
 
 exports.getStaffRoleList = catchAsync(async (req, res, next) => {
     const user = req.user;
-    const StaffData = '';
+    let roles = [];
 
     switch (user.role) {
         // -------------------------------------------------
@@ -18,6 +17,26 @@ exports.getStaffRoleList = catchAsync(async (req, res, next) => {
             roles = await Staff.find({}, "_id staffName name").lean(); 
             // console.log("Staff Roles for Admin:", roles);
             break;
+
+        case "Staff": {
+            const staffPermissions =
+                typeof user.permissions?.get === "function"
+                    ? user.permissions.get("staff")
+                    : user.permissions?.staff;
+            const canListStaff =
+                typeof staffPermissions?.get === "function"
+                    ? staffPermissions.get("Listing") === true
+                    : staffPermissions?.Listing === true;
+
+            if (!canListStaff) {
+                return next(
+                    new AppError("You do not have permission to access staff roles.", 403)
+                );
+            }
+
+            roles = await Staff.find({}, "_id staffName name").lean();
+            break;
+        }
 
         // -------------------------------------------------
         // 2️⃣ RESELLER → Only Operator type inside Retailer.employeeAssociation

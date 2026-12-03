@@ -145,6 +145,10 @@ const ticketSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    closedAt: {
+      type: Date,
+      default: null,
+    },
     resolution: {
       type: mongoose.Schema.Types.ObjectId,
       refPath: "TicketResolution",

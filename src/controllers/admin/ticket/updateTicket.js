@@ -134,6 +134,13 @@ exports.updateTicket = catchAsync(async (req, res, next) => {
     }
     
     if (status) ticket.status = status;
+    if (ticket.status === "Closed") {
+      if (previousTicket.status !== "Closed" || !ticket.closedAt) {
+        ticket.closedAt = new Date();
+      }
+    } else {
+      ticket.closedAt = null;
+    }
 
   
     // Track who last modified the ticket

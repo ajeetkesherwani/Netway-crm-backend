@@ -23,6 +23,10 @@ exports.updateTicketStatus = catchAsync(async (req, res, next) => {
     status,
     lastModifiedBy: req.user._id,
     lastModifiedByType: req.user.role,
+    closedAt:
+      status === "Closed"
+        ? ticketBeforeUpdate.closedAt || new Date()
+        : null,
   };
 
   if (resolution) updateQuery["resolution"] = resolution;

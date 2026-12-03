@@ -21,6 +21,10 @@ const getDashboardDateRanges = (date = new Date()) => {
       start: new Date(date.getFullYear(), 0, 1),
       end: startOfTomorrow,
     },
+    total: {
+      start: new Date(0),
+      end: startOfTomorrow,
+    },
   };
 };
 

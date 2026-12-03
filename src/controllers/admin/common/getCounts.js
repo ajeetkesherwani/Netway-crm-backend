@@ -1,5 +1,8 @@
 const Ticket = require("../../../models/ticket");
 const User = require("../../../models/user");
+const Invoice = require("../../../models/invoice");
+const Payment = require("../../../models/payment");
+const PlanPayment = require("../../../models/planPayment");
 const ActivityLog = require("../../../models/activityLog");
 const PurchasedPlan = require("../../../models/purchasedPlan");
 const {
@@ -41,6 +44,38 @@ exports.getCountSummary = catchAsync(async (req, res) => {
       ];
       return facets;
     }, {});
+  const createPeriodFinancialFacets = (dateExpression, amountExpression, match) => {
+    const periodFacets = Object.entries(periodRanges).reduce(
+      (facets, [period, range]) => {
+        facets[period] = [
+          {
+            $match: {
+              dashboardDate: { $gte: range.start, $lt: range.end },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              count: { $sum: 1 },
+              amount: { $sum: { $ifNull: ["$dashboardAmount", 0] } },
+            },
+          },
+        ];
+        return facets;
+      },
+      {}
+    );
+    return [
+      { $match: match },
+      {
+        $addFields: {
+          dashboardDate: dateExpression,
+          dashboardAmount: amountExpression,
+        },
+      },
+      { $facet: periodFacets },
+    ];
+  };
 
   /* -------------------------------------------------
      1️⃣ TICKET COUNT BY STATUS
@@ -185,6 +220,9 @@ exports.getCountSummary = catchAsync(async (req, res) => {
     userActivityAggregation,
     deletedActivityAggregation,
     expiredUserAggregation,
+    invoiceFinancialAggregation,
+    paymentFinancialAggregation,
+    onlinePaymentFinancialAggregation,
   ] = await Promise.all([
     User.aggregate([
       {
@@ -211,6 +249,23 @@ exports.getCountSummary = catchAsync(async (req, res) => {
         },
       },
     ]),
+    Invoice.aggregate(
+      createPeriodFinancialFacets("$createdAt", "$amount", {})
+    ),
+    Payment.aggregate(
+      createPeriodFinancialFacets(
+        { $ifNull: ["$PaymentDate", "$createdAt"] },
+        { $ifNull: ["$amountToBePaid", "$totalAmount"] },
+        { paymentStatus: "Completed" }
+      )
+    ),
+    PlanPayment.aggregate(
+      createPeriodFinancialFacets(
+        { $ifNull: ["$processedAt", "$createdAt"] },
+        "$amount",
+        { status: "Paid" }
+      )
+    ),
   ]);
   const userActivityCounts = userActivityAggregation[0] || {};
   const deletedActivityCounts = deletedActivityAggregation[0] || {};
@@ -232,6 +287,28 @@ exports.getCountSummary = catchAsync(async (req, res) => {
       userActivity[category][period] = getCount(source, `${prefix}${suffix}`);
     });
   });
+  const getFinancialMetric = (source, period, metric) =>
+    source?.[0]?.[period]?.[0]?.[metric] || 0;
+  const financialActivity = {
+    invoiceCount: {},
+    invoiceAmount: {},
+    paymentAmount: {},
+  };
+  Object.keys(periodRanges).forEach((period) => {
+    financialActivity.invoiceCount[period] = getFinancialMetric(
+      invoiceFinancialAggregation,
+      period,
+      "count"
+    );
+    financialActivity.invoiceAmount[period] = getFinancialMetric(
+      invoiceFinancialAggregation,
+      period,
+      "amount"
+    );
+    financialActivity.paymentAmount[period] =
+      getFinancialMetric(paymentFinancialAggregation, period, "amount") +
+      getFinancialMetric(onlinePaymentFinancialAggregation, period, "amount");
+  });
 
   /* -------------------------------------------------
      FINAL RESPONSE
@@ -247,6 +324,7 @@ exports.getCountSummary = catchAsync(async (req, res) => {
       yes: ekycYes,
       no: ekycNo
     },
-    userActivity
+    userActivity,
+    financialActivity
   });
 });

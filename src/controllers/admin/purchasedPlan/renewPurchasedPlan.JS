@@ -10,6 +10,8 @@ const User = require("../../../models/user");
 const Invoice = require("../../../models/invoice");
 const Payment = require("../../../models/payment");
 const RenewalHistory = require("../../../models/renewalHistory");
+const { getLedgerCreatorModel } = require("../../../utils/ledgerCreator");
+const { syncUserLedger } = require("../../../services/customerLedger");
 
 
 //generate invoice number
@@ -215,6 +217,10 @@ const walletAfterPayment = newWalletBalance;
 const payment = await Payment.create({
   ReceiptNo: receiptNo,
   userId: plan.userId,
+  paymentSource: "plan_purchase",
+  addedById: purchaser._id,
+  addedByType: getLedgerCreatorModel(purchaser.role),
+  addedByRole: purchaser.roleName || purchaser.role || "",
 
   // wallet snapshot
   totalAmount: walletBeforePayment,
@@ -259,6 +265,8 @@ const renewalInvoice = await Invoice.create({
   comment: remarks || "Invoice generated for plan renewal",
   paymentStatus: invoicePaymentStatus,
 });
+payment.invoiceId = renewalInvoice._id;
+await payment.save();
 
 
 // Update wallet
@@ -321,6 +329,7 @@ await UserWalletHistory.create({
     targetName: selectedPackage.name,
     targetType: "purchasedPlan",
   });
+  await syncUserLedger(plan.userId);
 
   try {
     const mobile = user.generalInformation?.phone || user.phone;

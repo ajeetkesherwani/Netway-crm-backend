@@ -8,6 +8,8 @@ const { createLog } = require("../../../utils/userLogActivity");
 const { sendWhatsappNotification } = require("../../../services/whatsappService");
 const getWalletTransactionEffect = require("../../../utils/walletTransaction");
 const mongoose = require("mongoose");
+const { getLedgerCreatorModel } = require("../../../utils/ledgerCreator");
+const { syncUserLedger } = require("../../../services/customerLedger");
 
 exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
   const { userId } = req.params;
@@ -104,8 +106,12 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
       await user.save({ session });
 
       payment.paymentSource = "wallet_top_up";
+      payment.invoiceId = undefined;
       payment.transactionType = "Credit";
       payment.walletAdjustmentEffect = 0;
+      payment.addedById = req.user?._id;
+      payment.addedByType = getLedgerCreatorModel(req.user?.role);
+      payment.addedByRole = req.user?.roleName || req.user?.role || "";
       payment.totalAmount = paidAmount;
       payment.amountToBePaid = paidAmount;
       payment.dueAmount = walletBalance;
@@ -158,6 +164,8 @@ exports.addUserWalletPayment = catchAsync(async (req, res, next) => {
   } finally {
     await session.endSession();
   }
+
+  await syncUserLedger(userId);
 
   createLog({
     userId,

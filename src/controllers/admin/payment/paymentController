@@ -8,6 +8,8 @@ const catchAsync = require("../../../utils/catchAsync");
 const { createLog } = require("../../../utils/userLogActivity");
 const { sendWhatsappNotification } = require("../../../services/whatsappService");
 const getWalletTransactionEffect = require("../../../utils/walletTransaction");
+const { syncUserLedger } = require("../../../services/customerLedger");
+const { getLedgerCreator } = require("../../../utils/ledgerCreator");
 
 const validateRequiredField = (field, fieldName) => {
   if (!field || !field.trim())
@@ -38,9 +40,13 @@ exports.createPayment = async (req, res) => {
       errorResponse(res, 'ReceiptNo already exists', null);
     }
 
+    const creator = getLedgerCreator(req.user);
     const payment = new Payment({
       ReceiptNo,
       userId,
+      addedById: creator.createdById,
+      addedByType: creator.createdByModel,
+      addedByRole: creator.createdByRole,
       totalAmount,
       amountToBePaid,
       dueAmount,
@@ -52,6 +58,7 @@ exports.createPayment = async (req, res) => {
     });
 
     await payment.save();
+    await syncUserLedger(userId);
     successResponse(res, 'Payment created successfully', payment);
   } catch (error) {
     errorResponse(res, 'Failed to create Payment', error.message);
@@ -190,6 +197,7 @@ exports.updatePayment = async (req, res) => {
     await session.endSession();
   }
 
+  await syncUserLedger(updatedPayment.userId);
   return successResponse(res, "Payment updated successfully", updatedPayment);
 };
 
@@ -199,6 +207,7 @@ exports.deletePayment = async (req, res) => {
     const deleted = await Payment.findByIdAndDelete(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Payment not found' });
 
+    await syncUserLedger(deleted.userId);
     successResponse(res, 'Payment deleted successfully', null);
   } catch (error) {
     errorResponse(res, 'Failed to delete Payment', error.message);
@@ -335,6 +344,8 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
     await session.endSession();
   }
 
+  await syncUserLedger(payment.userId);
+
   await createLog({
     userId: payment.userId,
     type: "Wallet Payment Received",
@@ -455,6 +466,7 @@ exports.updatePendingPayment = catchAsync(async (req, res, next) => {
       await user.save({ session });
 
       payment.paymentSource = "wallet_top_up";
+      payment.invoiceId = undefined;
       payment.transactionType = transactionType;
       payment.walletAdjustmentEffect = walletAdjustmentEffect;
       payment.totalAmount = amount;
@@ -506,6 +518,8 @@ exports.updatePendingPayment = catchAsync(async (req, res, next) => {
   } finally {
     await session.endSession();
   }
+
+  await syncUserLedger(updatedPayment.userId);
 
   if (shouldSendSms) {
     const user = await User.findById(updatedPayment.userId).select("generalInformation");

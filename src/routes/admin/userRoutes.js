@@ -30,6 +30,7 @@ const {
 const {
   getUserFullDetails,
 } = require("../../controllers/admin/user/userProfileDetails");
+const { getUserLedger } = require("../../controllers/admin/user/getUserLedger");
 
 const {
   getPurchasedPlanList,
@@ -75,6 +76,7 @@ router.get("/list", adminAuthenticate, authorizeStaffPermission("Listing"), getU
 router.get("/activity/:userId", adminAuthenticate, getUserActivityLog);
 router.get("/:id", adminAuthenticate, authorizeStaffPermission("View"), getUserDetails);
 router.get("/fullDetails/:userId", adminAuthenticate, getUserFullDetails);
+router.get("/ledger/:userId", adminAuthenticate, getUserLedger);
 router.patch(
   "/update/:userId",
   adminAuthenticate,

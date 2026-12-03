@@ -13,6 +13,22 @@ const leadStageSchema = new mongoose.Schema(
       required: [true, "Sort order is required"],
       min: 0,
     },
+    createdBy: {
+      type: String,
+      trim: true,
+    },
+    createdById: {
+      type: mongoose.Schema.Types.ObjectId,
+      refPath: "createdByType",
+    },
+    createdByType: {
+      type: String,
+      enum: ["Admin", "Retailer", "Lco", "Staff"],
+    },
+    createdByRole: {
+      type: String,
+      trim: true,
+    },
   },
   { timestamps: true }
 );

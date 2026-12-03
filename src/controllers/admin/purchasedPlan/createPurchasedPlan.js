@@ -13,6 +13,8 @@ const { sendTemplateSMS } = require("../../../utils/smsService");
 const { sendWhatsappNotification } = require("../../../services/whatsappService");
 const mongoose = require("mongoose");
 const generateReceiptNo = require("../../../utils/generateReceiptNo");
+const { getLedgerCreatorModel } = require("../../../utils/ledgerCreator");
+const { syncUserLedger } = require("../../../services/customerLedger");
 
 //generate invoice number
 const generateInvoiceNumber = async () => {
@@ -232,6 +234,11 @@ exports.createPurchasedPlan = catchAsync(async (req, res, next) => {
     comment: remarks || "Invoice generated for plan purchase",
     paymentStatus: invoicePaymentStatus
   });
+  payment.invoiceId = invoice._id;
+  payment.addedById = purchaser._id;
+  payment.addedByType = getLedgerCreatorModel(purchaser.role);
+  payment.addedByRole = purchaser.roleName || purchaser.role || "";
+  await payment.save();
 
   // ---------------- Send Invoice SMS ---------------- //
 
@@ -346,6 +353,7 @@ try {
     relatedPurchasePlanId: newPurchase._id,
     remark: "Plan purchased",
   });
+  await syncUserLedger(userId);
 
 // ---------------- Send SMS ---------------- //
 

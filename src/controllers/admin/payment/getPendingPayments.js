@@ -4,7 +4,10 @@ const AppError = require("../../../utils/AppError");
 
 exports.getPendingPayments = async (req, res) => {
   try {
-    const pendingPayments = await Payment.find({ paymentStatus: 'Pending' })
+    const pendingPayments = await Payment.find({
+      paymentStatus: 'Pending',
+      amountToBePaid: { $gt: 0 },
+    })
       .populate({
         path: 'userId',
         select: 'generalInformation.name generalInformation.username generalInformation.email'

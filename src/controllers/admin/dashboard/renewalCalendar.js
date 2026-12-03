@@ -125,8 +125,8 @@ const getCalendarData = async (req) => {
   const usersById = new Map(users.map((user) => [String(user._id), user]));
   const latestPlans = getLatestPlansByUser(plans);
   const today = startOfDay(new Date());
-  const upcomingDates = Array.from({ length: 10 }, (_, index) =>
-    addDays(today, index + 1)
+  const upcomingDates = Array.from({ length: 11 }, (_, index) =>
+    addDays(today, index)
   );
   const expiredDates = Array.from({ length: 10 }, (_, index) =>
     addDays(today, -(index + 1))
@@ -151,8 +151,9 @@ const getCalendarData = async (req) => {
     };
 
     if (
-      plan.status === "active" &&
-      expiryDay >= addDays(today, 1) &&
+      (plan.status === "active" ||
+        (plan.status === "expired" && expiryDay.getTime() === today.getTime())) &&
+      expiryDay >= today &&
       expiryDay <= addDays(today, 10)
     ) {
       const usersForDate = upcomingByDate.get(dateKey) || [];
@@ -207,7 +208,7 @@ exports.getRenewalCalendarUsers = catchAsync(async (req, res, next) => {
   const today = startOfDay(new Date());
   const isInRange =
     type === "upcoming"
-      ? selectedDate > today && selectedDate <= addDays(today, 10)
+      ? selectedDate >= today && selectedDate <= addDays(today, 10)
       : selectedDate >= addDays(today, -10) && selectedDate < today;
 
   if (!isInRange) {

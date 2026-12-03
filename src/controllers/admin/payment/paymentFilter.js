@@ -37,6 +37,10 @@ exports.getFilteredPayments = catchAsync(async (req, res) => {
     }
   }
 
+  if (paymentStatus?.trim().toLowerCase() === "pending") {
+    paymentFilter.amountToBePaid = { $gt: 0 };
+  }
+
 //   if (paymentStatus) {
 //   paymentFilter.paymentStatus = paymentStatus; 
 //   // "Pending" | "Completed"

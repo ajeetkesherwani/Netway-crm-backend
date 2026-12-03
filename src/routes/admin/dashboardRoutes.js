@@ -56,6 +56,9 @@ const {
     getRenewalCalendar,
     getRenewalCalendarUsers
 } = require("../../controllers/admin/dashboard/renewalCalendar");
+const {
+    getMonthlyDashboardStatistics
+} = require("../../controllers/admin/dashboard/monthlyStatistics");
 
 const router = express.Router();
 
@@ -80,6 +83,7 @@ router.get("/recent/plan/list", adminAuthenticate, getLatestPurchasedPlans);
 
 router.get("/renewal-calendar", adminAuthenticate, getRenewalCalendar);
 router.get("/renewal-calendar/users", adminAuthenticate, getRenewalCalendarUsers);
+router.get("/monthly-statistics", adminAuthenticate, getMonthlyDashboardStatistics);
 
 
 

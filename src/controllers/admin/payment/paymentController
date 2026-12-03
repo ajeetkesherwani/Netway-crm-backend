@@ -47,6 +47,7 @@ exports.createPayment = async (req, res) => {
       addedById: creator.createdById,
       addedByType: creator.createdByModel,
       addedByRole: creator.createdByRole,
+      addedByName: creator.createdByName,
       totalAmount,
       amountToBePaid,
       dueAmount,

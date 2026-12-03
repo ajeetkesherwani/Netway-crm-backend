@@ -27,6 +27,10 @@ const PaymentSchema = new mongoose.Schema({
     type: String,
     default: "",
   },
+  addedByName: {
+    type: String,
+    default: "",
+  },
   paymentSource: {
     type: String,
     enum: ['plan_purchase', 'wallet_top_up']

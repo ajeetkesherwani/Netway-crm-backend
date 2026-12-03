@@ -13,33 +13,9 @@ const { sendTemplateSMS } = require("../../../utils/smsService");
 const { sendWhatsappNotification } = require("../../../services/whatsappService");
 const mongoose = require("mongoose");
 const generateReceiptNo = require("../../../utils/generateReceiptNo");
-const { getLedgerCreatorModel } = require("../../../utils/ledgerCreator");
+const { getLedgerCreator } = require("../../../utils/ledgerCreator");
 const { syncUserLedger } = require("../../../services/customerLedger");
-
-//generate invoice number
-const generateInvoiceNumber = async () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const nextYear = year + 1;
-
-  const financialYear = `${year.toString().slice(-2)}-${nextYear
-    .toString()
-    .slice(-2)}`;
-
-  const lastInvoice = await Invoice.findOne({
-    invoiceNumber: { $regex: `IND/${financialYear}` }
-  })
-    .sort({ createdAt: -1 })
-    .lean();
-
-  let nextNumber = 1000;
-
-  if (lastInvoice?.invoiceNumber) {
-    nextNumber = parseInt(lastInvoice.invoiceNumber.split("/").pop()) + 1;
-  }
-
-  return `IND/${financialYear}/${nextNumber}`;
-};
+const generateInvoiceNumber = require("../../../utils/generateInvoiceNumber");
 
 exports.createPurchasedPlan = catchAsync(async (req, res, next) => {
   const purchaser = req.user; // Admin / Reseller / LCO performing the purchase
@@ -235,9 +211,11 @@ exports.createPurchasedPlan = catchAsync(async (req, res, next) => {
     paymentStatus: invoicePaymentStatus
   });
   payment.invoiceId = invoice._id;
-  payment.addedById = purchaser._id;
-  payment.addedByType = getLedgerCreatorModel(purchaser.role);
-  payment.addedByRole = purchaser.roleName || purchaser.role || "";
+  const creator = getLedgerCreator(purchaser);
+  payment.addedById = creator.createdById;
+  payment.addedByType = creator.createdByModel;
+  payment.addedByRole = creator.createdByRole;
+  payment.addedByName = creator.createdByName;
   await payment.save();
 
   // ---------------- Send Invoice SMS ---------------- //

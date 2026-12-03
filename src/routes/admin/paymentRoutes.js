@@ -5,6 +5,10 @@ const {getPendingPayments} = require('../../controllers/admin/payment/getPending
 const {getCompletePayments} = require('../../controllers/admin/payment/getCompletePayments');
 const {getFilteredPayments} = require('../../controllers/admin/payment/paymentFilter');
 const {
+  getFailedPayments,
+  getUnconfirmedPayments,
+} = require("../../controllers/admin/payment/gatewayPaymentLists");
+const {
   adminAuthenticate,
 } = require("../../controllers/admin/auth/adminAuthenticate");
 
@@ -12,6 +16,8 @@ router.post('/create', adminAuthenticate,paymentController.createPayment);
 router.get('/', adminAuthenticate,paymentController.getAllPayments);
 router.get('/pendingPayments', adminAuthenticate, getPendingPayments);
 router.get('/completePayments', adminAuthenticate, getCompletePayments);
+router.get('/failedPayments', adminAuthenticate, getFailedPayments);
+router.get('/unconfirmedPayments', adminAuthenticate, getUnconfirmedPayments);
 router.post('/:id/receive', adminAuthenticate, paymentController.receivePayment);
 router.patch('/:id/pending', adminAuthenticate, paymentController.updatePendingPayment);
 router.get('/:id', adminAuthenticate,paymentController.getPaymentById);

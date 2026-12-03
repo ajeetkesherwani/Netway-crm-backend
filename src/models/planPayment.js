@@ -13,6 +13,10 @@ const planPaymentSchema = new mongoose.Schema(
       ref: "Package",
       required: true,
     },
+    invoiceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Invoice",
+    },
     amount: { type: Number, required: true, min: 0.01 },
     status: {
       type: String,

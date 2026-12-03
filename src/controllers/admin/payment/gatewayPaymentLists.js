@@ -63,6 +63,9 @@ const getResellerId = (user) => {
   return id?._id ? String(id._id) : id ? String(id) : "";
 };
 
+const getPaymentAmount = (payment) =>
+  Number(payment.amountToBePaid ?? payment.amount ?? payment.totalAmount ?? 0);
+
 const normalizePlanPayment = (payment) => {
   const user = payment.userId;
   return {
@@ -107,7 +110,11 @@ const getFailedPayments = catchAsync(async (req, res) => {
     : null;
 
   if (userIds && userIds.length === 0) {
-    return res.json({ data: [], total: 0 });
+    return res.json({
+      data: [],
+      total: 0,
+      summary: { count: 0, amount: 0 },
+    });
   }
 
   const paymentFilter = { paymentStatus: "Failed", ...getDateFilter(req.query) };
@@ -144,12 +151,24 @@ const getFailedPayments = catchAsync(async (req, res) => {
     ...planPayments.map(normalizePlanPayment),
   ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
-  return res.json({ data, total: data.length });
+  const totalAmount = data.reduce((sum, payment) => sum + getPaymentAmount(payment), 0);
+  return res.json({
+    data,
+    total: data.length,
+    summary: {
+      count: data.length,
+      amount: totalAmount,
+    },
+  });
 });
 
 const getUnconfirmedPayments = catchAsync(async (req, res) => {
   if (req.query.createdBy) {
-    return res.json({ data: [], total: 0 });
+    return res.json({
+      data: [],
+      total: 0,
+      summary: { count: 0, amount: 0 },
+    });
   }
 
   const userFilter = getUserFilter(req.query);
@@ -158,7 +177,11 @@ const getUnconfirmedPayments = catchAsync(async (req, res) => {
     : null;
 
   if (userIds && userIds.length === 0) {
-    return res.json({ data: [], total: 0 });
+    return res.json({
+      data: [],
+      total: 0,
+      summary: { count: 0, amount: 0 },
+    });
   }
 
   const paymentFilter = {
@@ -175,7 +198,15 @@ const getUnconfirmedPayments = catchAsync(async (req, res) => {
     .lean();
   const data = payments.map(normalizePlanPayment);
 
-  return res.json({ data, total: data.length });
+  const totalAmount = data.reduce((sum, payment) => sum + getPaymentAmount(payment), 0);
+  return res.json({
+    data,
+    total: data.length,
+    summary: {
+      count: data.length,
+      amount: totalAmount,
+    },
+  });
 });
 
 module.exports = { getFailedPayments, getUnconfirmedPayments };

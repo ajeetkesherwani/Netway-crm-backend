@@ -59,6 +59,9 @@ const {
 const {
     getMonthlyDashboardStatistics
 } = require("../../controllers/admin/dashboard/monthlyStatistics");
+const {
+    getPaymentOverview
+} = require("../../controllers/admin/dashboard/paymentOverview");
 
 const router = express.Router();
 
@@ -84,6 +87,7 @@ router.get("/recent/plan/list", adminAuthenticate, getLatestPurchasedPlans);
 router.get("/renewal-calendar", adminAuthenticate, getRenewalCalendar);
 router.get("/renewal-calendar/users", adminAuthenticate, getRenewalCalendarUsers);
 router.get("/monthly-statistics", adminAuthenticate, getMonthlyDashboardStatistics);
+router.get("/payment-overview", adminAuthenticate, getPaymentOverview);
 
 
 

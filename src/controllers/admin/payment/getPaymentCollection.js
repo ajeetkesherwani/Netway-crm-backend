@@ -53,23 +53,77 @@ const formatAddress = (user) => {
 exports.getPaymentCollection = catchAsync(async (req, res) => {
   const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
   const limit = Math.min(
-    Math.max(Number.parseInt(req.query.limit, 10) || 15, 1),
+    Math.max(Number.parseInt(req.query.limit, 10) || 20, 1),
     100
   );
   const search = String(req.query.search || "").trim();
+  const name = String(req.query.name || "").trim();
   const userFilter = { walletBalance: { $lt: 0 } };
+  const searchFilters = [search, name].filter(Boolean).map((value) => {
+    const searchRegex = { $regex: escapeRegex(value), $options: "i" };
+    return {
+      $or: [
+        { "generalInformation.UserId": searchRegex },
+        { "generalInformation.username": searchRegex },
+        { "generalInformation.name": searchRegex },
+        { "generalInformation.phone": searchRegex },
+        { "generalInformation.email": searchRegex },
+      ],
+    };
+  });
 
-  if (search) {
-    const searchRegex = { $regex: escapeRegex(search), $options: "i" };
-    userFilter.$or = [
-      { "generalInformation.UserId": searchRegex },
-      { "generalInformation.username": searchRegex },
-      { "generalInformation.name": searchRegex },
-      { "generalInformation.phone": searchRegex },
-    ];
+  if (searchFilters.length === 1) {
+    Object.assign(userFilter, searchFilters[0]);
+  } else if (searchFilters.length > 1) {
+    userFilter.$and = searchFilters;
+  }
+  if (req.query.area) userFilter["addressDetails.area"] = req.query.area;
+  if (req.query.zone) userFilter["addressDetails.subZone"] = req.query.zone;
+  if (req.query.reseller) {
+    userFilter["generalInformation.createdFor.id"] = req.query.reseller;
+    userFilter["generalInformation.createdFor.type"] = {
+      $in: ["Retailer", "Reseller"],
+    };
+  }
+  if (req.query.lco) {
+    userFilter["generalInformation.createdFor.id"] = req.query.lco;
+    userFilter["generalInformation.createdFor.type"] = "Lco";
+  }
+  if (req.query.status) {
+    const statusMap = {
+      active: "active",
+      inactive: "Inactive",
+      suspended: "Suspend",
+    };
+    userFilter.status =
+      statusMap[String(req.query.status).toLowerCase()] || req.query.status;
   }
 
-  const [users, total] = await Promise.all([
+  const invoiceFilter = {
+    paymentStatus: { $in: ["Unpaid", "Partial", "Pending"] },
+  };
+  const invoiceFiltersApplied = Boolean(
+    req.query.fromDate || req.query.toDate || req.query.createdBy
+  );
+  if (req.query.fromDate || req.query.toDate) {
+    invoiceFilter.createdAt = {};
+    if (req.query.fromDate) {
+      invoiceFilter.createdAt.$gte = new Date(req.query.fromDate);
+    }
+    if (req.query.toDate) {
+      const endOfDay = new Date(req.query.toDate);
+      endOfDay.setHours(23, 59, 59, 999);
+      invoiceFilter.createdAt.$lte = endOfDay;
+    }
+  }
+  if (req.query.createdBy) invoiceFilter.addedById = req.query.createdBy;
+
+  if (invoiceFiltersApplied) {
+    const matchingUserIds = await Invoice.distinct("userId", invoiceFilter);
+    userFilter._id = { $in: matchingUserIds };
+  }
+
+  const [users, summary] = await Promise.all([
     User.find(userFilter)
       .select(
         "generalInformation.UserId generalInformation.username generalInformation.name generalInformation.phone addressDetails walletBalance"
@@ -78,14 +132,27 @@ exports.getPaymentCollection = catchAsync(async (req, res) => {
       .skip((page - 1) * limit)
       .limit(limit)
       .lean(),
-    User.countDocuments(userFilter),
+    User.aggregate([
+      { $match: userFilter },
+      {
+        $group: {
+          _id: null,
+          count: { $sum: 1 },
+          amount: {
+            $sum: { $multiply: [-1, "$walletBalance"] },
+          },
+        },
+      },
+    ]),
   ]);
+  const total = summary[0]?.count || 0;
+  const totalAmount = summary[0]?.amount || 0;
   const userIds = users.map((user) => user._id);
 
   const invoices = userIds.length
     ? await Invoice.find({
+        ...invoiceFilter,
         userId: { $in: userIds },
-        paymentStatus: { $in: ["Unpaid", "Partial", "Pending"] },
       })
         .select(
           "userId invoiceNumber createdAt addedById addedByType"
@@ -146,6 +213,7 @@ exports.getPaymentCollection = catchAsync(async (req, res) => {
   return successResponse(res, "Payment collection list fetched successfully", {
     items,
     total,
+    totalAmount,
     currentPage: page,
     totalPages: Math.ceil(total / limit),
   });

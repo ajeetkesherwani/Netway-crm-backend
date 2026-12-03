@@ -1,5 +1,5 @@
 const Payment = require('../../../models/payment');
-const { successResponse, errorResponse } = require('../../../utils/responseHandler');
+const { errorResponse } = require('../../../utils/responseHandler');
 const AppError = require("../../../utils/AppError");
 
 exports.getCompletePayments = async (req, res) => {
@@ -15,7 +15,19 @@ exports.getCompletePayments = async (req, res) => {
       })
       .select('ReceiptNo userId totalAmount amountToBePaid dueAmount PaymentDate PaymentMode paymentStatus addedById addedByType addedByRole addedByName');
     console.log(completePayments);
-    successResponse(res, 'Complete payments fetched successfully', completePayments);
+    return res.status(200).json({
+      status: true,
+      message: 'Complete payments fetched successfully',
+      data: completePayments,
+      total: completePayments.length,
+      summary: {
+        count: completePayments.length,
+        amount: completePayments.reduce(
+          (sum, payment) => sum + Number(payment.amountToBePaid || 0),
+          0
+        ),
+      },
+    });
   } catch (error) {
     errorResponse(res, 'Failed to fetch complete payments', error.message);
   }

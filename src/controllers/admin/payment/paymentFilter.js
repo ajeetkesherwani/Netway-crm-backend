@@ -111,6 +111,10 @@ if (lco) {
       return res.json({
         data: [],
         total: 0,
+        summary: {
+          count: 0,
+          amount: 0,
+        },
       });
     }
 
@@ -188,9 +192,21 @@ if (lco) {
       new Date(b.createdAt || b.PaymentDate) -
       new Date(a.createdAt || a.PaymentDate)
   );
+  const totalAmount = data.reduce(
+    (sum, payment) =>
+      sum +
+      Number(
+        payment.amountToBePaid ?? payment.amount ?? payment.totalAmount ?? 0
+      ),
+    0
+  );
 
   res.json({
     data,
     total: data.length,
+    summary: {
+      count: data.length,
+      amount: totalAmount,
+    },
   });
 });

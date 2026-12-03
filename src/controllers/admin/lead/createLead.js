@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Lead = require("../../../models/lead");
 const AppError = require("../../../utils/AppError");
 const catchAsync = require("../../../utils/catchAsync");
@@ -76,6 +77,25 @@ exports.createLead = catchAsync(async (req, res, next) => {
   // ── Creator context ───────────────────────────────────────────────────────
   const creatorId = req.user._id;
   const creatorRole = req.user.role; // Admin | Reseller | Lco | Staff
+  const creatorConfig = {
+    Admin: { modelName: "Admin", nameField: "name" },
+    Reseller: { modelName: "Retailer", nameField: "resellerName" },
+    Lco: { modelName: "Lco", nameField: "lcoName" },
+    Staff: { modelName: "Staff", nameField: "name" },
+  }[creatorRole];
+
+  if (!creatorConfig) {
+    return next(new AppError("Lead creator role is invalid", 400));
+  }
+  const creator = await mongoose
+    .model(creatorConfig.modelName)
+    .findById(creatorId)
+    .select(creatorConfig.nameField)
+    .lean();
+  const creatorName = creator?.[creatorConfig.nameField] || req.user.name;
+  if (!creatorName) {
+    return next(new AppError("Lead creator name could not be resolved", 400));
+  }
 
   let finalAssignToId = [];
   if (assignToId) {
@@ -115,6 +135,7 @@ exports.createLead = catchAsync(async (req, res, next) => {
     assignToModel: assignToModel || null,
     stage: stage || "New",
     createdById: creatorId,
+    createdByName: creatorName,
     createdByType: creatorRole,
   });
 

@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 
 const hardwareSchema = new mongoose.Schema({
     hardwareName: { type: String, required: true },
-    hardwareType: { type: String, enum: ["router", "cable", "switch"], default: "router" },
+    hardwareType: { type: String, trim: true, default: "router" },
     brand: { type: String },
     model: { type: String },
     serialNumber: { type: String },

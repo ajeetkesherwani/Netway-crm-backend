@@ -9,7 +9,7 @@ exports.getLeadDetails = catchAsync(async (req, res, next) => {
 
   let lead = await Lead.findById(leadId)
     .populate("zone", "name")
-    .populate("area", "name");
+    .populate("area", "zoneName");
 
   if (!lead) return next(new AppError("Lead not found", 404));
 

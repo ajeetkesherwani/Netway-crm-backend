@@ -71,12 +71,12 @@ const leadSchema = new mongoose.Schema(
     },
     area: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "SubZone",
+      ref: "Zone",
       default: null,
     },
     zone: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: "Zone",
+      ref: "SubZone",
       default: null,
     },
 
@@ -126,8 +126,16 @@ const leadSchema = new mongoose.Schema(
     // ── Stage ────────────────────────────────────────────────────────────────
     stage: {
       type: String,
-      enum: ["New", "Contacted", "Qualified", "Converted", "Lost"],
+      trim: true,
       default: "New",
+    },
+    isConverted: {
+      type: Boolean,
+      default: false,
+    },
+    convertedAt: {
+      type: Date,
+      default: null,
     },
 
     // ── Audit Fields ─────────────────────────────────────────────────────────
@@ -135,6 +143,11 @@ const leadSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       refPath: "createdByType",
       required: true,
+    },
+    createdByName: {
+      type: String,
+      trim: true,
+      default: "",
     },
     createdByType: {
       type: String,

@@ -58,8 +58,7 @@ const {
 const { authorize } = require("../../middlewares/authorize");
 
 const authorizeStaffPermission = (action) => (req, res, next) => {
-  const isStaff = req.user?.accountType === "staff" || req.user?.role === "Staff";
-  if (!isStaff) return next();
+  if (req.user?.role === "Admin") return next();
   return authorize("customer", action)(req, res, next);
 };
 

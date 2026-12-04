@@ -34,14 +34,20 @@ const {
 } = require("../../controllers/admin/purchasedPlan/getRefundHistory");
 
 const router = express.Router();
+const { authorize } = require("../../middlewares/authorize");
 
-router.post("/create", adminAuthenticate, createPurchasedPlan);
+const authorizeStaffPermission = (action) => (req, res, next) => {
+  if (req.user?.role === "Admin") return next();
+  return authorize("customer", action)(req, res, next);
+};
+
+router.post("/create", adminAuthenticate, authorizeStaffPermission("PurchasedNewPackage"), createPurchasedPlan);
 router.get("/list", adminAuthenticate, getPurchasedPlanList);
-router.patch("/update/:id", adminAuthenticate, updatePurchasedPlan);
-router.delete("/delete/:id", adminAuthenticate, deletePurchasedPlan);
+router.patch("/update/:id", adminAuthenticate, authorizeStaffPermission("PurchasedNewPackage"), updatePurchasedPlan);
+router.delete("/delete/:id", adminAuthenticate, authorizeStaffPermission("RefundPackage"), deletePurchasedPlan);
 
-router.post("/renew/:id", adminAuthenticate, renewPurchasedPlan);
-router.post("/refund/:planId", adminAuthenticate, refundPurchasedPlan);
+router.post("/renew/:id", adminAuthenticate, authorizeStaffPermission("RenewPackage"), renewPurchasedPlan);
+router.post("/refund/:planId", adminAuthenticate, authorizeStaffPermission("RefundPackage"), refundPurchasedPlan);
 router.get("/refund-history", adminAuthenticate, getRefundHistory);
 
 module.exports = router;

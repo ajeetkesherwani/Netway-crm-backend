@@ -127,6 +127,15 @@ if (lco) {
   const payments = await Payment.find(paymentFilter)
     .populate("userId", "generalInformation status walletBalance")
     .populate("addedById", "adminName resellerName lcoName staffName name")
+    .populate({
+      path: "invoiceId",
+      select:
+        "invoiceNumber amount paidAmount adminAmount lcoAmount resellerAmount package packageName packageType duration comment paymentStatus",
+      populate: {
+        path: "package",
+        select: "name validity typeOfPlan categoryOfPlan basePrice offerPrice isOtt isIptv",
+      },
+    })
     .sort({ createdAt: -1 });
     console.log(payments, "payments");
 
@@ -164,13 +173,25 @@ if (lco) {
           ...(paymentFilter.userId && { userId: paymentFilter.userId }),
         })
           .populate("userId", "generalInformation status walletBalance")
-          .populate("packageId", "name")
-        .populate("invoiceId", "invoiceNumber")
+          .populate(
+            "packageId",
+            "name validity typeOfPlan categoryOfPlan basePrice offerPrice isOtt isIptv"
+          )
+          .populate({
+            path: "invoiceId",
+            select:
+              "invoiceNumber amount paidAmount adminAmount lcoAmount resellerAmount package packageName packageType duration comment paymentStatus",
+            populate: {
+              path: "package",
+              select: "name validity typeOfPlan categoryOfPlan basePrice offerPrice isOtt isIptv",
+            },
+          })
           .sort({ createdAt: -1 })
           .lean()
       : [];
   const normalizedPlanPayments = paidPlanPayments.map((payment) => ({
     ...payment,
+    recordType: "PlanPayment",
     invoiceNumber: payment.invoiceId?.invoiceNumber || "",
     ReceiptNo: payment.invoiceId?.invoiceNumber || "",
     invoiceId: payment.invoiceId,

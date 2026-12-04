@@ -1,4 +1,5 @@
 const Payment = require('../../../models/payment');
+const PlanPayment = require('../../../models/planPayment');
 const User = require('../../../models/user');
 const AddUserWallet = require('../../../models/AddUserWallet');
 const mongoose = require('mongoose');
@@ -205,6 +206,14 @@ exports.updatePayment = async (req, res) => {
 // DELETE Payment
 exports.deletePayment = async (req, res) => {
   try {
+    if (req.query.source === "PlanPayment") {
+      const deletedPlanPayment = await PlanPayment.findByIdAndDelete(req.params.id);
+      if (!deletedPlanPayment) {
+        return res.status(404).json({ error: 'Payment not found' });
+      }
+      return successResponse(res, 'Payment deleted successfully', null);
+    }
+
     const deleted = await Payment.findByIdAndDelete(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Payment not found' });
 
@@ -228,7 +237,9 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
     await session.withTransaction(async () => {
       payment = await Payment.findOne({
         _id: id,
-        paymentStatus: "Pending",
+        paymentStatus: req.body.manualConfirmation === true
+          ? { $in: ["Pending", "Failed"] }
+          : "Pending",
       }).session(session);
 
       if (!payment) {
@@ -295,6 +306,7 @@ exports.receivePayment = catchAsync(async (req, res, next) => {
         ? new Date(req.body.paymentDate)
         : new Date();
       payment.paymentStatus = "Completed";
+      payment.gatewayReviewStatus = undefined;
       await payment.save({ session });
 
       if (existingWalletHistory) {

@@ -78,6 +78,11 @@ const PaymentSchema = new mongoose.Schema({
     enum: ['Pending', 'Completed', 'Failed', 'Refunded',"Paid", "Unpaid", "Partial", "ExtraPaid"],
     default: 'Pending'
   },
+  gatewayReviewStatus: {
+    type: String,
+    enum: ["Unconfirmed", null],
+    default: null,
+  },
   fullPaid: {
     type: Boolean,
     default: false

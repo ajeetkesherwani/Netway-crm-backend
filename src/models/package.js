@@ -31,8 +31,17 @@ const ottPackageSubSchema = new Schema({
 const packageSchema = new Schema({
     name: { type: String, required: true, trim: true }, // e.g. "Premium WiFi + OTT"
     validity: {
-        number: { type: Number, required: true }, // Enter number
-        unit: { type: String, enum: ["Day", "Week", "Month", "Year"], required: true } // Dropdown selection
+        number: { type: Number }, // Enter number
+        unit: { type: String, enum: ["Day", "Week", "Month", "Year"] } // Dropdown selection
+    },
+    billingTypeId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "BillingType",
+    },
+    duration: {
+        type: Number,
+        min: 1,
+        validate: Number.isInteger,
     },
     basePrice: { type: Number },
     offerPrice: { type: Number },
@@ -41,7 +50,7 @@ const packageSchema = new Schema({
     toDate: { type: Date },
     status: { type: String, enum: ["active", "inActive"], required: true },
     typeOfPlan: { type: String, enum: ["Renew", "Speed Booster Plan", "Valume Booster"], default: "Renew" },
-    categoryOfPlan: { type: String, enum: ["Unlimited", "Limited", "Fup", "DayNight"], required: true },
+    categoryOfPlan: { type: String, enum: ["Unlimited", "Limited", "Fup", "DayNight"] },
     description: { type: String },
     billType: { type: String, enum: ["Monthly", "Quarterly", "HalfYear", "Yearly", "OneTime"], default: "Monthly" },
 

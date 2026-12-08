@@ -118,6 +118,7 @@ const PlanPayment = require("../../../models/planPayment");
 const { successResponse } = require("../../../utils/responseHandler");
 const { createHistory } = require("../../../utils/userPlanHistory");
 const { createLog } = require("../../../utils/userLogActivity");
+const calculatePlanExpiry = require("../../../utils/calculatePlanExpiry");
 
 exports.planPurchase = catchAsync(async (req, res, next) => {
     const userId = req.user._id;
@@ -258,13 +259,20 @@ exports.planPurchase = catchAsync(async (req, res, next) => {
     // 7. Calculate Dynamic Expiry
     // -----------------------------------------
 
-    const durationDays = Number(
+    const packageDetails = await Package.findById(packageId)
+        .select("duration validity")
+        .lean();
+    const packageDuration = Number(
+        packageDetails?.duration || matchedPackage.duration
+    );
+    const configuredValidity =
+        packageDetails?.validity || matchedPackage.validity;
+    const legacyDurationDays = Number(
         matchedPackage.durationDays || matchedPackage.validityDays || 30
     );
-
-    if (!Number.isFinite(durationDays) || durationDays <= 0) {
-        return next(new AppError("Invalid package duration", 400));
-    }
+    const validity = configuredValidity?.number && configuredValidity?.unit
+        ? configuredValidity
+        : { number: legacyDurationDays, unit: "day" };
 
     const now = new Date();
 
@@ -294,10 +302,10 @@ exports.planPurchase = catchAsync(async (req, res, next) => {
                 ? previousExpiryDate
                 : now;
 
-        const newExpiryDate = new Date(renewalStartDate);
-
-        newExpiryDate.setDate(
-            newExpiryDate.getDate() + durationDays
+        const newExpiryDate = calculatePlanExpiry(
+            renewalStartDate,
+            packageDuration,
+            validity
         );
 
         purchasedPlan.renewals.push({
@@ -326,10 +334,10 @@ exports.planPurchase = catchAsync(async (req, res, next) => {
         // 10. Create New Purchased Plan
         // -----------------------------------------
 
-        const newExpiryDate = new Date(now);
-
-        newExpiryDate.setDate(
-            newExpiryDate.getDate() + durationDays
+        const newExpiryDate = calculatePlanExpiry(
+            now,
+            packageDuration,
+            validity
         );
 
         purchasedPlan = new PurchasedPlan({

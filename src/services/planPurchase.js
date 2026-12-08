@@ -5,6 +5,7 @@ const PriceBook = require("../models/priceBook");
 const PurchasedPlan = require("../models/purchasedPlan");
 const UserPlanHistory = require("../models/userPlanHistory");
 const { createHistory } = require("../utils/userPlanHistory");
+const calculatePlanExpiry = require("../utils/calculatePlanExpiry");
 
 const getPlanPrice = async (user, packageId) => {
   if (!mongoose.Types.ObjectId.isValid(packageId)) {
@@ -31,52 +32,13 @@ const getPlanPrice = async (user, packageId) => {
   };
 };
 
-const addPlanValidity = (date, validity) => {
-  const expiryDate = new Date(date);
-  const number = Number(validity?.number);
-  if (!Number.isInteger(number) || number <= 0) {
-    throw new AppError("Package validity is not configured correctly", 400);
-  }
-
-  switch (validity.unit) {
-    case "Day":
-      expiryDate.setDate(expiryDate.getDate() + number);
-      break;
-    case "Week":
-      expiryDate.setDate(expiryDate.getDate() + number * 7);
-      break;
-    case "Month":
-    case "Year": {
-      const month = expiryDate.getMonth();
-      const day = expiryDate.getDate();
-      expiryDate.setDate(1);
-      if (validity.unit === "Month") {
-        expiryDate.setMonth(month + number);
-      } else {
-        expiryDate.setFullYear(expiryDate.getFullYear() + number);
-        expiryDate.setMonth(month);
-      }
-      const lastDayOfMonth = new Date(
-        expiryDate.getFullYear(),
-        expiryDate.getMonth() + 1,
-        0
-      ).getDate();
-      expiryDate.setDate(Math.min(day, lastDayOfMonth));
-      break;
-    }
-    default:
-      throw new AppError("Package validity unit is not supported", 400);
-  }
-
-  return expiryDate;
-};
-
 const activatePaidPlan = async ({
   userId,
   packageId,
   amount,
   orderId,
   validity,
+  duration,
 }) => {
   let purchasedPlan = await PurchasedPlan.findOne({
     userId,
@@ -93,7 +55,7 @@ const activatePaidPlan = async ({
     const previousExpiryDate = purchasedPlan?.expiryDate;
     const renewalStart =
       previousExpiryDate && previousExpiryDate > now ? previousExpiryDate : now;
-    const newExpiryDate = addPlanValidity(renewalStart, validity);
+    const newExpiryDate = calculatePlanExpiry(renewalStart, duration, validity);
 
     if (purchasedPlan) {
       purchasedPlan.renewals.push({

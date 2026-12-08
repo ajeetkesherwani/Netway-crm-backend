@@ -3,6 +3,7 @@ const AppError = require("../../../utils/AppError");
 const bcrypt = require("bcryptjs");
 const { createLog } = require("../../../utils/userLogActivity");
 const UserPackage = require("../../../models/userPackage");
+const addMonthsToDate = require("../../../utils/addMonthsToDate");
 const { sendTemplateSMS } = require("../../../utils/smsService");
 const Package = require("../../../models/package");
 const { addIpacctUser, syncIpacctUserExpiry, resolvePoolDynamic } = require("../../../services/ipacctUserServices");
@@ -19,6 +20,12 @@ async function userPackageAssign(userId, packageInfo) {
     throw new AppError("Package not found", 404);
   }
 
+  const hasDuration = Number.isInteger(pkg.duration) && pkg.duration > 0;
+  const startDate = hasDuration ? new Date() : pkg.fromDate;
+  const endDate = hasDuration
+    ? addMonthsToDate(startDate, pkg.duration)
+    : pkg.toDate;
+
   const userPackage = new UserPackage({
     userId: userId,
     packageId: packageInfo.packageId,
@@ -31,15 +38,15 @@ async function userPackageAssign(userId, packageInfo) {
     ),
     validity: pkg.validity,
     status: "active",
-    startDate: pkg.fromDate,
-    endDate: pkg.toDate,
+    startDate,
+    endDate,
     hasOtt: pkg.isOtt,
     hasIptv: pkg.isIptv,
   });
 
   await userPackage.save();
 
-  return true;
+  return userPackage;
 }
 
 function generateUsername(name) {
@@ -79,9 +86,6 @@ exports.createUser = async (req, res, next) => {
     }
     if (!customer.password || !customer.password.trim()) {
       throw new AppError("Password is required", 400);
-    }
-    if (!additional.dob || !additional.dob.trim()) {
-      throw new AppError("Date of Birth is required", 400);
     }
     if (!customer.connectionType || !customer.connectionType.trim()) {
       throw new AppError("Connection Type is required", 400);
@@ -409,9 +413,10 @@ exports.createUser = async (req, res, next) => {
     });
 
     // Assign packages to user
+    const assignedUserPackages = [];
     for (const pkgInfo of packageInfomation) {
       if (pkgInfo.packageId && pkgInfo.packageId !== "null") {
-        await userPackageAssign(newUser._id, pkgInfo);
+        assignedUserPackages.push(await userPackageAssign(newUser._id, pkgInfo));
       }
     }
 
@@ -429,7 +434,8 @@ exports.createUser = async (req, res, next) => {
         }
         ipacctPackageName = firstPkg ? (firstPkg.name || "") : packageInfomation[0].packageName;
         ipacctFee = firstPkg ? String(firstPkg.basePrice || firstPkg.offerPrice || "0") : String(packageInfomation[0].price || "0");
-        ipacctExpiryDate = firstPkg ? firstPkg.toDate : null;
+        ipacctExpiryDate =
+          assignedUserPackages[0]?.endDate || (firstPkg ? firstPkg.toDate : null);
       }
 
       // Find the selected zone to get its IPACCT ID

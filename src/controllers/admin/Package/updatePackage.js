@@ -191,6 +191,8 @@
 const mongoose = require("mongoose");
 const axios = require("axios");
 const Package = require("../../../models/package");
+const BillingType = require("../../../models/billingType");
+const parseBillingTypeDuration = require("../../../utils/parseBillingTypeDuration");
 const Setting = require("../../../models/setting");
 const catchAsync = require("../../../utils/catchAsync");
 const AppError = require("../../../utils/AppError");
@@ -218,6 +220,7 @@ exports.updatePackage = catchAsync(async (req, res, next) => {
   const {
     name,
     validity,
+    billingTypeId,
     sacCode,
     fromDate,
     toDate,
@@ -361,6 +364,24 @@ exports.updatePackage = catchAsync(async (req, res, next) => {
       number: Number(validity.number),
       unit: validity.unit,
     };
+  }
+  const selectedBillingTypeId = billingTypeId !== undefined
+    ? billingTypeId
+    : packageToUpdate.billingTypeId;
+  if (selectedBillingTypeId) {
+    if (!mongoose.isValidObjectId(selectedBillingTypeId)) {
+      return next(new AppError("Invalid billing type", 400));
+    }
+    const billingType = await BillingType.findById(selectedBillingTypeId).select("_id name");
+    if (!billingType) return next(new AppError("Billing type not found", 404));
+    const duration = parseBillingTypeDuration(billingType.name);
+    if (!duration) {
+      return next(new AppError("Billing type name must include a recognizable duration", 400));
+    }
+    packageToUpdate.billingTypeId = billingType._id;
+    packageToUpdate.duration = duration;
+  } else if (billingTypeId !== undefined) {
+    return next(new AppError("Billing type is required", 400));
   }
 
   if (sacCode !== undefined) packageToUpdate.sacCode = sacCode;

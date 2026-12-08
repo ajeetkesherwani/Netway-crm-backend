@@ -160,7 +160,7 @@ const UserSchema = new mongoose.Schema(
     },
 
     additionalInformation: {
-      dob: { type: String, required: [true, "Date of birth is required"] },
+      dob: { type: String, default: "" },
       description: { type: String },
       ekyc: { type: String, enum: ["yes", "no"], default: "no" },
       notification: { type: Boolean, default: "false" },

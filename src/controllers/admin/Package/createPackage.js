@@ -181,7 +181,10 @@
 
 const axios = require("axios");
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const Package = require("../../../models/package");
+const BillingType = require("../../../models/billingType");
+const parseBillingTypeDuration = require("../../../utils/parseBillingTypeDuration");
 const Setting = require("../../../models/setting");
 const catchAsync = require("../../../utils/catchAsync");
 const AppError = require("../../../utils/AppError");
@@ -239,6 +242,7 @@ exports.createPackage = catchAsync(async (req, res, next) => {
   const {
     name,
     validity,
+    billingTypeId,
     status,
     typeOfPlan,
     categoryOfPlan,
@@ -258,8 +262,17 @@ exports.createPackage = catchAsync(async (req, res, next) => {
   } = req.body;
 
   /* ---------------- BASIC VALIDATION ---------------- */
-  if (!name || !status || !validity?.number || !validity?.unit || !categoryOfPlan) {
+  if (!name || !status || !billingTypeId) {
     return next(new AppError("Missing required fields", 400));
+  }
+  if (!mongoose.isValidObjectId(billingTypeId)) {
+    return next(new AppError("Invalid billing type", 400));
+  }
+  const billingType = await BillingType.findById(billingTypeId).select("_id name");
+  if (!billingType) return next(new AppError("Billing type not found", 404));
+  const duration = parseBillingTypeDuration(billingType.name);
+  if (!duration) {
+    return next(new AppError("Billing type name must include a recognizable duration", 400));
   }
 
   const existing = await Package.findOne({ name, typeOfPlan });
@@ -352,6 +365,8 @@ if (isOtt) {
   const packageData = {
     name,
     validity,
+    billingTypeId,
+    duration,
     status,
     typeOfPlan,
     categoryOfPlan,

@@ -11,7 +11,7 @@ exports.assignPackageListByUserId = catchAsync(async (req, res, next) => {
     .populate({
             path: 'packageId',
             // select: 'name validity basePrice offerPrice status typeOfPlan categoryOfPlan'
-            select: 'name validity.number validity.unit basePrice offerPrice status typeOfPlan categoryOfPlan'
+            select: 'name duration validity.number validity.unit basePrice offerPrice status typeOfPlan categoryOfPlan'
         })
         .lean(); 
 

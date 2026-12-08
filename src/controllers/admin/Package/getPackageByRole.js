@@ -23,7 +23,9 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
 
     // Admin → Self
     if ((targetRole === "Admin" || targetRole === "admin" || targetRole === "ADMIN") || (targetRole === "Self" || targetRole === "self")) {
-      const packages = await Package.find({ status: "active" }).sort({ createdAt: -1 });
+      const packages = await Package.find({ status: "active" })
+        .populate("billingTypeId", "name")
+        .sort({ createdAt: -1 });
 
       finalPackages = packages.map(p => ({
         _id: p._id,
@@ -31,7 +33,8 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
         basePrice: p.basePrice || 0,
         price: p.offerPrice || p.basePrice || 0,
         offerPrice: p.offerPrice || 0,
-        status: p.status
+        status: p.status,
+        billingTypeId: p.billingTypeId || null,
       }));
 
       return successResponse(res, "Packages fetched", { packages: finalPackages });
@@ -44,6 +47,10 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
       const assigned = await AssignedPackage.find({
         assignTo: "Reseller",
         assignToId: targetId
+      }).populate({
+        path: "packages.packageId",
+        select: "billingTypeId",
+        populate: { path: "billingTypeId", select: "name" },
       });
 
       finalPackages = assigned.flatMap(ap =>
@@ -53,7 +60,8 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
           basePrice: p.basePrice || 0,
           price: p.price || p.basePrice || 0,
           offerPrice: p.offerPrice || 0,
-          status: p.status
+          status: p.status,
+          billingTypeId: p.packageId?.billingTypeId || null,
         }))
       );
 
@@ -67,6 +75,10 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
       const assigned = await AssignedPackage.find({
         assignTo: "Lco",
         assignToId: targetId
+      }).populate({
+        path: "packages.packageId",
+        select: "billingTypeId",
+        populate: { path: "billingTypeId", select: "name" },
       });
 
       finalPackages = assigned.flatMap(ap =>
@@ -76,7 +88,8 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
           basePrice: p.basePrice || 0,
           price: p.price || p.basePrice || 0,
           offerPrice: p.offerPrice || 0,
-          status: p.status
+          status: p.status,
+          billingTypeId: p.packageId?.billingTypeId || null,
         }))
       );
 
@@ -93,6 +106,10 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
     const assigned = await AssignedPackage.find({
       assignTo: "Lco",
       assignToId: targetId
+    }).populate({
+      path: "packages.packageId",
+      select: "billingTypeId",
+      populate: { path: "billingTypeId", select: "name" },
     });
 
     finalPackages = assigned.flatMap(ap =>
@@ -102,7 +119,8 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
         basePrice: p.basePrice || 0,
         price: p.price || p.basePrice || 0,
         offerPrice: p.offerPrice || 0,
-        status: p.status
+        status: p.status,
+        billingTypeId: p.packageId?.billingTypeId || null,
       }))
     );
 
@@ -116,6 +134,10 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
     const assigned = await AssignedPackage.find({
       assignTo: "Lco",
       assignToId: creator._id
+    }).populate({
+      path: "packages.packageId",
+      select: "billingTypeId",
+      populate: { path: "billingTypeId", select: "name" },
     });
 
     finalPackages = assigned.flatMap(ap =>
@@ -125,7 +147,8 @@ exports.getPackagesByRole = catchAsync(async (req, res, next) => {
         basePrice: p.basePrice || 0,
         price: p.price || p.basePrice || 0,
         offerPrice: p.offerPrice || 0,
-        status: p.status
+        status: p.status,
+        billingTypeId: p.packageId?.billingTypeId || null,
       }))
     );
 

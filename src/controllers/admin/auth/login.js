@@ -329,9 +329,14 @@ exports.login = catchAsync(async (req, res, next) => {
   if (userType === "admin") {
     cleanUser = {
       _id: user._id,
+      accountType: userType,
+      name: user.name || user.title || "Admin",
       adminName: user.title || "Admin",
       email: user.email,
+      phoneNo: user.phoneNo,
       mobile: user.mobile,
+      address: user.address || "",
+      bio: user.bio || "",
       role: {
         roleName: user.role?.roleName || "ADMIN",
         permissions: user.role?.permissions || {},
@@ -341,6 +346,7 @@ exports.login = catchAsync(async (req, res, next) => {
   } else if (userType === "reseller") {
     cleanUser = {
       _id: user._id,
+      accountType: userType,
       resellerName: user.resellerName,
       email: user.email,
       phoneNo: user.phoneNo,
@@ -354,6 +360,7 @@ exports.login = catchAsync(async (req, res, next) => {
   } else if (userType === "lco") {
     cleanUser = {
       _id: user._id,
+      accountType: userType,
       lcoName: user.lcoName,
       email: user.email,
       phoneNo: user.phoneNo,
@@ -376,6 +383,7 @@ exports.login = catchAsync(async (req, res, next) => {
   } else if (userType === "staff") {
     cleanUser = {
       _id: user._id,
+      accountType: userType,
       staffName: user.staffName || user.name,
       email: user.email,
       phoneNo: user.phoneNo,

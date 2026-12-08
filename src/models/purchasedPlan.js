@@ -72,7 +72,7 @@ const purchasedPlanSchema = new Schema({
   },
   purchasedByRole: {
     type: String,
-    enum: ["Admin", "Reseller", "Lco", "User"],
+    enum: ["Admin", "Staff", "Reseller", "Lco", "User"],
     default: "User"
   },
   purchasedById: {

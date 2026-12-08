@@ -20,7 +20,7 @@ const UserSchema = new mongoose.Schema(
       },
       password: { type: String, required: [true, "Password is required"] },
       plainPassword: { type: String },
-      email: { type: String, required: [true, "Email is required"] },
+      email: { type: String, default: "" },
       phone: { type: String, required: [true, "Mobile number is required"] },
       alternatePhone: { type: String },
       ipactId: { type: String },
@@ -77,8 +77,11 @@ const UserSchema = new mongoose.Schema(
       },
 
       createdBy: {
-        id: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-        type: { type: String, enum: ["Admin", "Retailer", "Lco"] },
+        id: {
+          type: mongoose.Schema.Types.ObjectId,
+          refPath: "generalInformation.createdBy.type",
+        },
+        type: { type: String, enum: ["Admin", "Staff", "Retailer", "Lco"] },
       },
 
       // Track for whom it was created

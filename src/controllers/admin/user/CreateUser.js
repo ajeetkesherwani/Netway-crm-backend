@@ -71,9 +71,9 @@ exports.createUser = async (req, res, next) => {
     if (!customerUserId) {
       throw new AppError("User ID is required", 400);
     }
-    if (!customer.email || !customer.email.trim()) {
-      throw new AppError("Email is required", 400);
-    }
+    // if (!customer.email || !customer.email.trim()) {
+    //   throw new AppError("Email is required", 400);
+    // }
     if (!customer.mobile || !customer.mobile.trim()) {
       throw new AppError("Mobile Number is required", 400);
     }

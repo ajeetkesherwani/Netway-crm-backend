@@ -33,7 +33,9 @@ exports.verifyToken = catchAsync(async (req, res, next) => {
         // ✅ Build uniform response
         const userData = {
             _id: user._id,
+            accountType,
             name:
+                user.name ||
                 user.adminName ||
                 user.resellerName ||
                 user.lcoName ||
@@ -41,6 +43,8 @@ exports.verifyToken = catchAsync(async (req, res, next) => {
                 "User",
             email: user.email,
             phoneNo: user.phoneNo || user.mobile,
+            address: user.address || "",
+            bio: user.bio || "",
             role: {
                 roleName: user.role?.roleName || roleName || role,
                 permissions: user.role?.permissions || permissions || {},

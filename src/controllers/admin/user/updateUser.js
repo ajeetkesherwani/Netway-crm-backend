@@ -734,10 +734,13 @@ exports.updateUser = catchAsync(async (req, res, next) => {
     }
 
     if (parsedCustomer.email !== undefined) {
-      if (!parsedCustomer.email.trim()) {
-        return next(new AppError("Email cannot be empty", 400));
+      if (parsedCustomer.email === null) {
+        user.generalInformation.email = null;
+      } else if (typeof parsedCustomer.email !== "string") {
+        return next(new AppError("Email must be a string or null", 400));
+      } else {
+        user.generalInformation.email = parsedCustomer.email.trim();
       }
-      user.generalInformation.email = parsedCustomer.email.trim();
     }
 
     if (parsedCustomer.mobile !== undefined) {

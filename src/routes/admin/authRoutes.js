@@ -18,6 +18,7 @@ const {
   vendorAccountVerification,
 } = require("../../controllers/admin/auth/vendorAccountVerification");
 const { verifyToken } = require("../../controllers/admin/auth/verifyToken");
+const { updateOwnProfile } = require("../../controllers/admin/auth/updateOwnProfile");
 
 
 //=============== CRM Auth ==========================//
@@ -34,4 +35,5 @@ router.post("/signup", signup);
 router.post("/forgotPassword", sendOtpForResetPassword);
 router.post("/reset-password", resetPasswordWithOtp);
 router.get("/verify", adminAuthenticate, verifyToken);
+router.patch("/profile", adminAuthenticate, updateOwnProfile);
 module.exports = router;

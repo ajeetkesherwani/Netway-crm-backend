@@ -37,6 +37,12 @@ const {
   getPackagesByRole 
 } = require("../../controllers/admin/Package/getPackageByRole");
 const { authorize } = require("../../middlewares/authorize");
+const {
+  getBillingTypes,
+  createBillingType,
+  updateBillingType,
+  deleteBillingType,
+} = require("../../controllers/admin/Package/billingTypeController");
 
 const authorizeStaffPermission = (action) => (req, res, next) => {
   if (req.user?.role === "Admin") return next();
@@ -44,6 +50,10 @@ const authorizeStaffPermission = (action) => (req, res, next) => {
 };
 
 router.get("/list", adminAuthenticate, getPackages);
+router.get("/billing-types", adminAuthenticate, authorizeStaffPermission("BillingTypeList"), getBillingTypes);
+router.post("/billing-types", adminAuthenticate, authorizeStaffPermission("BillingTypeCreate"), createBillingType);
+router.patch("/billing-types/:id", adminAuthenticate, authorizeStaffPermission("BillingTypeEdit"), updateBillingType);
+router.delete("/billing-types/:id", adminAuthenticate, authorizeStaffPermission("BillingTypeDelete"), deleteBillingType);
 router.get("/iptv-packages/list", getIptvPackages);
 router.post("/create", adminAuthenticate, authorizeStaffPermission("Create"), createPackage);
 router.get("/:id", adminAuthenticate, getPackagesDetails);

@@ -287,6 +287,7 @@ const reconcilePaymentWithCCAvenue = async (payment, config, callbackTrackingId)
       amount: payment.amount,
       orderId: payment.orderId,
       validity: plan.validity,
+      duration: plan.duration,
     });
 
     if (claimedPayment.invoiceId) {

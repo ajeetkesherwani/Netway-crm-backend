@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const BillingType = require("../../../models/billingType");
+const Package = require("../../../models/package");
 const AppError = require("../../../utils/AppError");
 const catchAsync = require("../../../utils/catchAsync");
 const { successResponse } = require("../../../utils/responseHandler");
@@ -30,6 +31,11 @@ exports.updateBillingType = catchAsync(async (req, res, next) => {
   }
   if (!name) return next(new AppError("Billing type name is required", 400));
 
+  const isAssignedToPackage = await Package.exists({ billingTypeId: id });
+  if (isAssignedToPackage) {
+    return next(new AppError("Billing type is in use by a package and cannot be edited", 409));
+  }
+
   const billingType = await BillingType.findByIdAndUpdate(
     id,
     { $set: { name } },
@@ -44,6 +50,11 @@ exports.deleteBillingType = catchAsync(async (req, res, next) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) {
     return next(new AppError("Invalid billing type ID", 400));
+  }
+
+  const isAssignedToPackage = await Package.exists({ billingTypeId: id });
+  if (isAssignedToPackage) {
+    return next(new AppError("Billing type is assigned to a package and cannot be deleted", 409));
   }
 
   const billingType = await BillingType.findByIdAndDelete(id);

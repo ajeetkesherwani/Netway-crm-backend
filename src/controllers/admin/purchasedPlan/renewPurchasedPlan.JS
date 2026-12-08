@@ -12,6 +12,7 @@ const Payment = require("../../../models/payment");
 const RenewalHistory = require("../../../models/renewalHistory");
 const { getLedgerCreatorModel } = require("../../../utils/ledgerCreator");
 const { syncUserLedger } = require("../../../services/customerLedger");
+const calculatePlanExpiry = require("../../../utils/calculatePlanExpiry");
 
 
 //generate invoice number
@@ -97,29 +98,12 @@ exports.renewPurchasedPlan = catchAsync(async (req, res, next) => {
   processThirdPartyPackages(plan.userId, selectedPackage._id);
 
   // 2️⃣ Calculate new expiry
-  const validityNumber = selectedPackage.validity.number;
-  const validityUnit = selectedPackage.validity.unit.toLowerCase();
-
   const previousExpiry = new Date(plan.expiryDate);
-  const newExpiry = new Date(previousExpiry);
-
-  switch (validityUnit) {
-    case "day":
-      newExpiry.setDate(newExpiry.getDate() + validityNumber);
-      break;
-    case "week":
-      newExpiry.setDate(newExpiry.getDate() + validityNumber * 7);
-      break;
-    case "month":
-      newExpiry.setMonth(newExpiry.getMonth() + validityNumber);
-      break;
-    case "year":
-      newExpiry.setFullYear(newExpiry.getFullYear() + validityNumber);
-      break;
-    default:
-      return next(new AppError("Invalid validity unit", 400));
-  }
-
+  const newExpiry = calculatePlanExpiry(
+    previousExpiry,
+    selectedPackage.duration,
+    selectedPackage.validity
+  );
 
   // 3️⃣ Push renewal history
   plan.renewals.push({

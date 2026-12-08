@@ -341,6 +341,7 @@ const updateFailedPayment = catchAsync(async (req, res, next) => {
       amount: payment.amount,
       orderId: payment.orderId,
       validity: plan.validity,
+      duration: plan.duration,
     });
 
     if (payment.invoiceId) {

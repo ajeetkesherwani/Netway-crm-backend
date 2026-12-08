@@ -16,6 +16,7 @@ const generateReceiptNo = require("../../../utils/generateReceiptNo");
 const { getLedgerCreator } = require("../../../utils/ledgerCreator");
 const { syncUserLedger } = require("../../../services/customerLedger");
 const generateInvoiceNumber = require("../../../utils/generateInvoiceNumber");
+const calculatePlanExpiry = require("../../../utils/calculatePlanExpiry");
 
 exports.createPurchasedPlan = catchAsync(async (req, res, next) => {
   const purchaser = req.user; // Admin / Reseller / LCO performing the purchase
@@ -42,18 +43,6 @@ exports.createPurchasedPlan = catchAsync(async (req, res, next) => {
   }
 
  
-  const existingActivePlan = await PurchasedPlan.findOne({
-    userId,
-    status: "active"
-  }).sort({ expiryDate: -1 });
-
-  if (!isAdvance && existingActivePlan) {
-    await PurchasedPlan.findByIdAndUpdate(existingActivePlan._id, {
-      status: "expired"
-    });
-  }
-
-
   const selectedPackage = await UserPackage.findOne({
     userId,
     packageId,
@@ -91,33 +80,41 @@ exports.createPurchasedPlan = catchAsync(async (req, res, next) => {
   const { processThirdPartyPackages } = require("../../../services/processOttIptvPackages");
   processThirdPartyPackages(userId, packageId); // Background call
 
-  const finalValidityNumber = Number(req.body.validityNumber) || selectedPackage.validity.number;
-  const finalValidityUnit = (req.body.validityUnit || selectedPackage.validity.unit).toLowerCase();
+  const packageDetails = await Package.findById(packageId)
+    .select("duration validity")
+    .lean();
+  if (!packageDetails) return next(new AppError("Package not found", 404));
+
+  const hasPackageDuration =
+    Number.isInteger(packageDetails.duration) && packageDetails.duration > 0;
+  const finalValidityNumber = hasPackageDuration
+    ? packageDetails.duration
+    : Number(req.body.validityNumber) ||
+      Number(selectedPackage.validity?.number) ||
+      Number(packageDetails.validity?.number);
+  const finalValidityUnit = hasPackageDuration
+    ? "Month"
+    : req.body.validityUnit ||
+      selectedPackage.validity?.unit ||
+      packageDetails.validity?.unit;
 
   const start = startDate ? new Date(startDate) : new Date();
-  const expiry = new Date(start);
+  const expiry = calculatePlanExpiry(
+    start,
+    hasPackageDuration ? packageDetails.duration : null,
+    { number: finalValidityNumber, unit: finalValidityUnit }
+  );
 
-  switch (finalValidityUnit) {
-    case "day":
-    case "days":
-      expiry.setDate(expiry.getDate() + finalValidityNumber);
-      break;
-    case "week":
-    case "weeks":
-      expiry.setDate(expiry.getDate() + finalValidityNumber * 7);
-      break;
-    case "month":
-    case "months":
-      expiry.setMonth(expiry.getMonth() + finalValidityNumber);
-      break;
-    case "year":
-    case "years":
-      expiry.setFullYear(expiry.getFullYear() + finalValidityNumber);
-      break;
-    default:
-      return next(new AppError("Invalid validity unit in package", 400));
+  const existingActivePlan = await PurchasedPlan.findOne({
+    userId,
+    status: "active"
+  }).sort({ expiryDate: -1 });
+
+  if (!isAdvance && existingActivePlan) {
+    await PurchasedPlan.findByIdAndUpdate(existingActivePlan._id, {
+      status: "expired"
+    });
   }
-
 
   // ---------------- Create Purchased Plan ---------------- //
   const newPurchase = await PurchasedPlan.create({

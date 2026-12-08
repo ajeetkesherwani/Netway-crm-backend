@@ -11,7 +11,7 @@ exports.getPackages = catchAsync(async(req, res, next) => {
         filter.servertype = servertype;
     }
 
-    const packages = await Package.find(filter);
+    const packages = await Package.find(filter).populate("billingTypeId", "name");
     if(!packages) return next(new AppError("packages not found",404));
 
     const packageWithUserCount = await Promise.all(packages.map(async (pkg) => {

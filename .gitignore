@@ -21,6 +21,9 @@ yarn-error.log*
 # Public folder
 public
 public/
+!public/
+public/*
+!public/logo.png
 Backup
 
 # Build output

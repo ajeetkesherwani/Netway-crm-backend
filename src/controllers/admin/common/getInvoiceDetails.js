@@ -91,6 +91,8 @@
 // });
 
 
+const fs = require("fs");
+const path = require("path");
 const Invoice = require("../../../models/invoice");
 const Package = require("../../../models/package"); // ← important!
 const User = require("../../../models/user");
@@ -170,9 +172,12 @@ exports.getInvoiceDetails = catchAsync(async (req, res) => {
   }
   // You can add "Extra" / "Overpaid" logic if you store overpayment
 
+  const logoPath = path.join(process.cwd(), "public", "logo.png");
+  const logoBase64 = await fs.promises.readFile(logoPath, "base64");
+
   // ── PDF data object ─────────────────────────────────────────
   const pdfData = {
-    logoUrl: "http://localhost:5004/public/logo.png", // ← change to production URL later
+    logoUrl: `data:image/png;base64,${logoBase64}`,
 
     invoiceNumber: invoice.invoiceNumber || "—",
     invoiceDate: new Date(invoice.createdAt).toLocaleDateString("en-IN"),

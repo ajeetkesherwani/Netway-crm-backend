@@ -1,5 +1,6 @@
 const { default: mongoose } = require("mongoose");
 const Ticket = require("../../../models/ticket");
+const TicketResolution = require("../../../models/ticketResolution");
 const catchAsync = require("../../../utils/catchAsync");
 const { successResponse } = require("../../../utils/responseHandler");
 
@@ -127,7 +128,6 @@ if (subZoneId) {
     {
       $addFields: {
         category: "$ticketCategory.name",
-        resolution: "$ticketResolution.name",
       },
     },
     {
@@ -142,7 +142,9 @@ if (subZoneId) {
         status: 1,
         createdAt: 1,
         updatedAt: 1,
+        assignToId: 1,
         assignToModel: 1,
+        fixedBy: 1,
         fixedByType: 1,
         fixedAt: 1,
         category: 1,
@@ -156,7 +158,47 @@ if (subZoneId) {
   ];
 
   const tickets = await Ticket.aggregate(pipeline);
-  // const tickets = await Ticket.aggregate(pipeline);
+  await Ticket.populate(tickets, [
+    {
+      path: "assignToId",
+      select: "name staffName resellerName lcoName",
+    },
+    {
+      path: "fixedBy",
+      select: "name staffName resellerName lcoName",
+    },
+    {
+      path: "resolution",
+      model: TicketResolution,
+      select: "name createdAt updatedAt",
+    },
+  ]);
+
+  tickets.forEach((ticket) => {
+    const assignToDetails = ticket.assignToId;
+    ticket.assignToDetails = assignToDetails || null;
+    ticket.assignToId =
+      assignToDetails?.staffName ||
+      assignToDetails?.resellerName ||
+      assignToDetails?.lcoName ||
+      assignToDetails?.name ||
+      null;
+    ticket.assignToName = ticket.assignToId;
+
+    const fixedByDetails = ticket.fixedBy;
+    ticket.fixedByDetails = fixedByDetails || null;
+    ticket.fixedBy =
+      fixedByDetails?.staffName ||
+      fixedByDetails?.resellerName ||
+      fixedByDetails?.lcoName ||
+      fixedByDetails?.name ||
+      null;
+
+    const resolutionDetails = ticket.resolution;
+    ticket.resolutionDetails = resolutionDetails || null;
+    ticket.resolution = resolutionDetails?.name || null;
+  });
+
   const totalCount = await Ticket.countDocuments(match);
 
   // console.log("Tickets fetched:", Atickets);

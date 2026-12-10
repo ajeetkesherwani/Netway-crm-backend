@@ -8,12 +8,23 @@ const { createLog } = require("../../../utils/userLogActivity");
 
 exports.updateTicketStatus = catchAsync(async (req, res, next) => {
   const { ticketId } = req.params;
-  const { status, resolution } = req.body;
+  const { status, resolution, customResolution } = req.body;
 
   if (!ticketId) return next(new AppError("ticketId is required", 400));
   if (!status) return next(new AppError("status is required", 400));
   if (resolution && !isValidObjectId(resolution)) {
     return next(new AppError("resolutionId is not valid", 400));
+  }
+  if (
+    customResolution !== undefined &&
+    (typeof customResolution !== "string" || !customResolution.trim())
+  ) {
+    return next(new AppError("customResolution must be a non-empty string", 400));
+  }
+  if (resolution && customResolution) {
+    return next(
+      new AppError("Provide either a resolution or a custom resolution", 400)
+    );
   }
 
   const ticketBeforeUpdate = await Ticket.findById(ticketId);
@@ -29,7 +40,19 @@ exports.updateTicketStatus = catchAsync(async (req, res, next) => {
         : null,
   };
 
-  if (resolution) updateQuery["resolution"] = resolution;
+  if (status === "Fixed") {
+    updateQuery.fixedBy = req.user._id;
+    updateQuery.fixedByType = req.user.role;
+    updateQuery.fixedAt = new Date();
+  }
+
+  if (resolution) {
+    updateQuery["resolution"] = resolution;
+    updateQuery["customResolution"] = "";
+  } else if (customResolution !== undefined) {
+    updateQuery["resolution"] = null;
+    updateQuery["customResolution"] = customResolution.trim();
+  }
 
   const updatedTicket = await Ticket.findByIdAndUpdate(
     ticketId,
@@ -58,6 +81,10 @@ exports.updateTicketStatus = catchAsync(async (req, res, next) => {
       previousStatus: ticketBeforeUpdate.status,
       newStatus: updatedTicket.status,
       resolutionId: resolution || ticketBeforeUpdate.resolution,
+      customResolution:
+        customResolution !== undefined
+          ? customResolution.trim()
+          : ticketBeforeUpdate.customResolution,
       updatedById: req.user._id,
       updatedByRole: req.user.role,
     },

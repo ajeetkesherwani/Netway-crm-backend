@@ -118,7 +118,7 @@ const ticketSchema = new mongoose.Schema(
     },
     createdByType: {
       type: String,
-      enum: ["Admin", "Reseller", "Lco", "User"],
+      enum: ["Admin", "Reseller", "Lco", "User", "Staff"],
       required: true,
     },
     lastModifiedBy: {
@@ -153,6 +153,11 @@ const ticketSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       refPath: "TicketResolution",
       default: null,
+    },
+    customResolution: {
+      type: String,
+      default: "",
+      trim: true,
     },
     lcoId: {
       type: mongoose.Schema.Types.ObjectId,
